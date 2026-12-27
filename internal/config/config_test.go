@@ -82,3 +82,20 @@ func TestLoopbackIssuerMayUseHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestNoHomeDirectory(t *testing.T) {
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"} {
+		t.Setenv(name, "")
+	}
+	flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	AddFlags(flags)
+	if _, err := Load(flags); err == nil || !strings.Contains(err.Error(), "set db") {
+		t.Errorf("without db: %v", err)
+	}
+	if err := flags.Set("db", "/x.db"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(flags); err != nil {
+		t.Errorf("with db: %v", err)
+	}
+}

@@ -86,15 +86,17 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 
 	file, explicit := v.GetString("config"), true
 	if file == "" {
-		dir, err := xdgDir("XDG_CONFIG_HOME", ".config")
-		if err != nil {
-			return nil, err
+		explicit = false
+		// Without a home directory there is no default file, which is fine.
+		if dir, err := xdgDir("XDG_CONFIG_HOME", ".config"); err == nil {
+			file = filepath.Join(dir, "config.yaml")
 		}
-		file, explicit = filepath.Join(dir, "config.yaml"), false
 	}
-	v.SetConfigFile(file)
-	if err := v.ReadInConfig(); err != nil && (explicit || !errors.Is(err, os.ErrNotExist)) {
-		return nil, fmt.Errorf("read config: %w", err)
+	if file != "" {
+		v.SetConfigFile(file)
+		if err := v.ReadInConfig(); err != nil && (explicit || !errors.Is(err, os.ErrNotExist)) {
+			return nil, fmt.Errorf("read config: %w", err)
+		}
 	}
 
 	port := v.GetInt("port")
@@ -129,7 +131,7 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 	if cfg.DB == "" {
 		dir, err := xdgDir("XDG_STATE_HOME", ".local/state")
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("no place for the database, set db: %w", err)
 		}
 		cfg.DB = filepath.Join(dir, "supply-depot.db")
 	}
