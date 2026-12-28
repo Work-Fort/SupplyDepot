@@ -3,3 +3,4 @@
 .nexus/
 /web/dist/
 /web/node_modules/
+/web/.mf/
