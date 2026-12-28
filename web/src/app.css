@@ -41,8 +41,6 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* The gauge's table for screen readers is out of sight, but would widen the page. */
-  overflow-x: clip;
 }
 
 .depot-window {

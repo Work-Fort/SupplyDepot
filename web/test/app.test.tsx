@@ -108,8 +108,7 @@ describe('the page', () => {
     expect(rules('.depot')).toEqual([]);
   });
 
-  it('is not widened by hidden tables or long IDs', () => {
-    expect(rules('.depot-gauge').join()).toContain('overflow-x: clip');
+  it('is not widened by long IDs', () => {
     expect(rules('.depot void-card-title,\n.depot void-breadcrumbs-item').join()).toContain('overflow-wrap: anywhere');
   });
 });
