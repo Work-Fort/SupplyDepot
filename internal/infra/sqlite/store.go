@@ -147,6 +147,7 @@ func (s *Store) Ping(ctx context.Context) error {
 	var found int
 	return s.health.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM meta) + EXISTS (SELECT 1 FROM messages)
 		+ EXISTS (SELECT 1 FROM readings) + EXISTS (SELECT 1 FROM limits) + EXISTS (SELECT 1 FROM machines)
+		+ EXISTS (SELECT 1 FROM turns) + EXISTS (SELECT 1 FROM staged_limits)
 		+ EXISTS (SELECT 1 FROM grants) + EXISTS (SELECT 1 FROM policy_revisions)
 		+ EXISTS (SELECT 1 FROM hub_keys) + EXISTS (SELECT 1 FROM settings) + EXISTS (SELECT 1 FROM counters)`).Scan(&found)
 }

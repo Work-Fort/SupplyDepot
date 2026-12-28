@@ -53,6 +53,9 @@ type API struct {
 	Access   *app.Access
 	Policies *app.Policies
 	Version  string
+	// WebhookKeys are the keys that sign webhooks, any of which will do.
+	// Without one, signatures aren't looked at.
+	WebhookKeys [][]byte
 }
 
 // Server returns the server of one listener, whose callers auth names. Health,

@@ -124,9 +124,17 @@ type Snapshot struct {
 // only; Snapshot, EachMessage and TokenTotals read the whole history.
 type UsageStore interface {
 	// Ingest stores a batch whole or not at all. A row that is there already
-	// stays, except that its machine may correct a message's project and add
-	// its account.
+	// stays, except that its machine may correct a message's project, and add
+	// its account and what is missing of its attribution.
+	//
+	// b.Unproven are stored too if the machine is seen using the account after
+	// all. Else they wait, without any effect, until RecordTurn or a Proven
+	// batch shows that it does, or until Limit.ProvableUntil.
 	Ingest(ctx context.Context, b Batch, at int64) (Written, error)
+	// RecordTurn stores a turn and what it adds to the usage, unless its source
+	// already sent this event. It reports whether the turn is new.
+	RecordTurn(ctx context.Context, t Turn, at int64) (bool, error)
+	// HasUsage reports whether a machine pushed a response of an account.
 	HasUsage(ctx context.Context, provider, account, machine string) (bool, error)
 	LatestLimits(ctx context.Context, provider string) ([]Limit, error)
 	Settings(ctx context.Context) (map[string]string, error)

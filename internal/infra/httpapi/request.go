@@ -119,6 +119,24 @@ func (o object) list(key string) ([]object, error) {
 	return list, nil
 }
 
+// attribution reads a record's UsageAttribution, which may be left out.
+func (o object) attribution() domain.UsageAttribution {
+	in, _ := o["attribution"].(map[string]any)
+	text := func(proto, key string) string {
+		if s, _ := in[proto].(string); s != "" {
+			return s
+		}
+		return object(in).text(key)
+	}
+	return domain.UsageAttribution{
+		AgentID: text("agent_id", "agentId"), Runtime: text("runtime", "runtime"),
+		Flow: domain.FlowOwnership{TeamID: text("flow_team_id", "flowTeamId"), ProjectID: text("flow_project_id", "flowProjectId"),
+			InstanceID: text("flow_instance_id", "flowInstanceId")},
+		WorkItemID: text("flow_work_item_id", "flowWorkItemId"), WorkerRunID: text("flow_worker_run_id", "flowWorkerRunId"),
+		TurnID: text("turn_id", "turnId"),
+	}
+}
+
 func readBatch(o object) (domain.Batch, error) {
 	b := domain.Batch{Machine: o.text("machine")}
 	messages, err := o.list("messages")
@@ -140,6 +158,7 @@ func readBatch(o object) (domain.Batch, error) {
 			Family: m.optionalText("family"),
 			Tokens: domain.Tokens{Input: m.count("input"), Output: m.count("output"),
 				CacheWrite5m: m.count("cw5m"), CacheWrite1h: m.count("cw1h"), CacheRead: m.count("cr")},
+			Attribution: m.attribution(),
 		})
 	}
 	for _, r := range readings {
@@ -158,7 +177,7 @@ func readBatch(o object) (domain.Batch, error) {
 		b.Limits = append(b.Limits, domain.Limit{
 			Provider: l.text("provider"), Account: l.text("account"), At: integer(l["ts"]),
 			RetryAt: l.time("retryAt", "retry_at"), ResetsAt: l.time("resetsAt", "resets_at"),
-			Session: l.text("session"), Model: l.text("model"), Code: l.text("code"),
+			Session: l.text("session"), Model: l.text("model"), Code: l.text("code"), Attribution: l.attribution(),
 		})
 	}
 	return b, nil

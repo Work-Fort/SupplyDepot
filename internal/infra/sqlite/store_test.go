@@ -131,8 +131,8 @@ func TestChangesUseTheIndex(t *testing.T) {
 	for query, args := range map[string][]any{
 		"SELECT " + messageColumns + " FROM messages " + messagesAfter:                                                                                    {1},
 		"SELECT " + readingColumns + " FROM readings " + readingsAfter:                                                                                    {1},
-		"SELECT account FROM messages WHERE account <> '' AND provider = ? AND machine = ? AND session = ? AND at <= ? ORDER BY at DESC, id DESC LIMIT 1": {"p", "m", "s", 1},
-		"SELECT 1 FROM messages WHERE provider = ? AND project = ? AND account = ? AND session IS NOT NULL":                                               {"p", "x", "a"},
+		"SELECT account FROM messages WHERE account <> '' AND kind <> 'copy' AND provider = ? AND machine = ? AND session = ? AND at <= ? ORDER BY at DESC, id DESC LIMIT 1": {"p", "m", "s", 1},
+		"SELECT 1 FROM messages WHERE provider = ? AND project = ? AND account = ? AND session IS NOT NULL AND kind <> 'copy'":                                               {"p", "x", "a"},
 	} {
 		var id, parent, unused int
 		var detail string

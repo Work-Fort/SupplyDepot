@@ -18,6 +18,7 @@ import (
 // hubRoutes adds the routes that allot-hub's callers use.
 func (a *API) hubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/ingest", a.may(a.ingest, domain.CapPush))
+	mux.HandleFunc("POST "+webhookPath, a.may(a.webhook, domain.CapPush))
 	mux.HandleFunc("GET /v1/pools", a.may(a.pools, domain.CapPools))
 	mux.HandleFunc("GET /v1/status", a.may(a.status, domain.CapRead))
 	mux.HandleFunc("GET /v1/budget", a.may(a.budget, domain.CapRead))
@@ -97,6 +98,7 @@ func (a *API) ingest(w http.ResponseWriter, r *http.Request) (fields, error) {
 	case p.Type == domain.PrincipalMTLS && b.Machine != p.Name:
 		return nil, &badRequest{http.StatusForbidden, p.Name + " pushes as the machine " + p.Name + ", not " + b.Machine}
 	}
+	b.Proven = p.Type == domain.PrincipalMTLS
 	// Readings set every pool's headroom. Without the right to push them,
 	// nothing of the push is kept. Both rights are decided on one policy.
 	if len(b.Readings) > 0 && !a.allowed(w, r, domain.CapPush, domain.CapPushReadings) {

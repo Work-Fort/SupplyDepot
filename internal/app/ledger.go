@@ -114,11 +114,23 @@ func (l *ledger) refresh(ctx context.Context, now int64) error {
 	if err != nil || changes.Rev == l.rev {
 		return err
 	}
+	if l.counted(changes) {
+		return l.load(ctx, now)
+	}
 	if err := l.apply(ctx, changes, now); err != nil {
 		l.rev = -1 // half applied: read it all again
 		return err
 	}
 	return nil
+}
+
+// counted reports whether the ledger has a response that turned out to be a
+// copy of what a turn counts. That is rare enough to read everything again.
+func (l *ledger) counted(c domain.Changes) bool {
+	return slices.ContainsFunc(c.Messages, func(m domain.StoredMessage) bool {
+		u := l.providers[m.Provider]
+		return m.Copy && u != nil && u.bySeq[m.Seq] != nil
+	})
 }
 
 func (l *ledger) load(ctx context.Context, now int64) error {
@@ -187,6 +199,9 @@ func (l *ledger) apply(ctx context.Context, c domain.Changes, now int64) error {
 	since := now - domain.ReportRows
 	for i := range c.Messages {
 		m := &c.Messages[i]
+		if m.Copy {
+			continue
+		}
 		u := l.usage(m.Provider)
 		if m.Account != "" {
 			u.last[m.Account] = max(u.last[m.Account], m.At)
