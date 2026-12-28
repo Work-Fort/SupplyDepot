@@ -132,9 +132,7 @@ describe('pools', () => {
   it('finds one of very many', async () => {
     await open('/forts/home/quotas', () => pools(...Array.from({ length: 1500 }, (_, i) => pool(`acc-${i}`))));
     expect(el.querySelectorAll('void-card')).toHaveLength(48);
-    const input = el.querySelector('input')!;
-    input.value = 'claude 1499';
-    input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    el.querySelector('void-input')!.dispatchEvent(new CustomEvent('void-input', { detail: { value: 'claude 1499' } }));
     await settle();
     expect(text()).toContain('1 of 1500 pools');
     expect(el.querySelector('void-card')!.textContent).toContain('acc-1499');

@@ -5,7 +5,7 @@
 .depot-view {
   display: flex;
   flex-direction: column;
-  gap: var(--void-gap-group, 1rem);
+  gap: var(--void-space-4, 1rem);
   min-inline-size: 0;
 }
 
@@ -42,13 +42,13 @@
 .depot-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
-  gap: var(--void-gap-group, 1rem);
+  gap: var(--void-space-4, 1rem);
 }
 
 .depot-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: var(--void-gap-group, 1rem);
+  gap: var(--void-space-4, 1rem);
 }
 
 .depot-skeleton {
@@ -71,6 +71,11 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--void-space-2, 0.5rem);
+}
+
+/* The trail has IDs in it, whose case matters. */
+.depot void-breadcrumbs-item {
+  text-transform: none;
 }
 
 .depot td {

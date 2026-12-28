@@ -39,6 +39,12 @@ export function Pools(props: { client: Client }) {
     });
   });
 
+  const onSearch = (el: HTMLElement) =>
+    el.addEventListener('void-input', (e) => {
+      setSearch((e as CustomEvent<{ value: string }>).detail.value);
+      setShown(PAGE);
+    });
+
   return (
     <section aria-label="Pools" class="depot-view">
       <Connection answer={answer()} reload={reload} retries />
@@ -53,18 +59,7 @@ export function Pools(props: { client: Client }) {
         {(data) => (
           <Show when={data().pools.length > 0} fallback={<p class="depot-muted">No account has reported its quota yet.</p>}>
             <div class="depot-row">
-              <void-input>
-                <input
-                  type="search"
-                  placeholder="Find an account"
-                  aria-label="Find an account"
-                  value={search()}
-                  onInput={(e: InputEvent) => {
-                    setSearch((e.currentTarget as HTMLInputElement).value);
-                    setShown(PAGE);
-                  }}
-                />
-              </void-input>
+              <void-input type="search" size="sm" placeholder="Find an account" aria-label="Find an account" value={search()} ref={onSearch} />
               <span class="depot-muted" role="status">
                 {found().length} of {data().pools.length} pools
               </span>
@@ -90,6 +85,7 @@ function Pool(props: { pool: QuotaPool; data: ListPoolsResponse; now: number }) 
   // A reading that was fresh gets stale on screen too, without a new answer.
   const fresh = () => pool().fresh && age() <= Number(props.data.freshForSeconds) * 1000;
   const estimated = () => pool().windows.some((w) => w.estimated);
+  const tightest = () => pool().windows.find((w) => w.window === pool().tightest)?.label || pool().tightest || 'the tightest window';
   const title = () => `${pool().provider} / ${pool().account}`;
   return (
     <void-card data-pool={pool().id} data-fresh={String(fresh())}>
@@ -130,7 +126,7 @@ function Pool(props: { pool: QuotaPool; data: ListPoolsResponse; now: number }) 
               unit-inline
               aria-label={`${title()}: ${Math.round(pool().headroom!)}% left`}
             />
-            <span class="depot-muted">left in {pool().tightest || 'the tightest window'}</span>
+            <span class="depot-muted">left in {tightest()}</span>
           </div>
         </Show>
         <For each={pool().windows} keyed={(w: QuotaWindow) => w.window}>
