@@ -82,7 +82,8 @@ func (r Reading) Plausible() bool {
 		r.At >= 0 && r.At <= MaxTime && r.ResetsAt >= 0 && r.ResetsAt <= MaxTime
 }
 
-// Limit is a refusal for quota, on a plan that reports no percentages.
+// Limit is a refusal for quota. It holds its account until it ends, or until the
+// account answers again.
 type Limit struct {
 	Provider, Account    string
 	At                   int64

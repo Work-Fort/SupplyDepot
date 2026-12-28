@@ -202,22 +202,30 @@ func (s *Store) HasUsage(ctx context.Context, provider, account, machine string)
 	return ok, err
 }
 
-// LatestLimits implements domain.UsageStore. It steps from account to account
+// latestLimits steps from provider to provider and from account to account
 // through the primary key, however many limits each has hit.
+const latestLimits = `WITH RECURSIVE providers (name) AS (
+		SELECT CASE ?1 WHEN '' THEN (SELECT min(provider) FROM limits) ELSE ?1 END
+		UNION ALL
+		SELECT (SELECT min(provider) FROM limits WHERE provider > name) FROM providers WHERE ?1 = '' AND name IS NOT NULL
+	), accounts (provider, name) AS (
+		SELECT name, (SELECT min(account) FROM limits WHERE provider = providers.name) FROM providers WHERE name IS NOT NULL
+		UNION ALL
+		SELECT provider, (SELECT min(account) FROM limits WHERE provider = accounts.provider AND account > name)
+		FROM accounts WHERE name IS NOT NULL
+	)
+	SELECT l.provider, l.account, l.at, l.retry_at, l.resets_at, l.session, l.model, l.code
+	FROM accounts a CROSS JOIN limits l ON l.provider = a.provider AND l.account = a.name
+		AND l.at = (SELECT max(at) FROM limits WHERE provider = a.provider AND account = a.name)`
+
+// LatestLimits implements domain.UsageStore.
 func (s *Store) LatestLimits(ctx context.Context, provider string) (limits []domain.Limit, err error) {
 	err = each(ctx, s.read, func(rows *sql.Rows) error {
-		l := domain.Limit{Provider: provider}
-		err := rows.Scan(&l.Account, &l.At, &l.RetryAt, &l.ResetsAt, &l.Session, &l.Model, &l.Code)
+		var l domain.Limit
+		err := rows.Scan(&l.Provider, &l.Account, &l.At, &l.RetryAt, &l.ResetsAt, &l.Session, &l.Model, &l.Code)
 		limits = append(limits, l)
 		return err
-	}, `WITH RECURSIVE accounts (name) AS (
-			SELECT min(account) FROM limits WHERE provider = ?1
-			UNION ALL
-			SELECT (SELECT min(account) FROM limits WHERE provider = ?1 AND account > name) FROM accounts WHERE name IS NOT NULL
-		)
-		SELECT l.account, l.at, l.retry_at, l.resets_at, l.session, l.model, l.code
-		FROM accounts CROSS JOIN limits l ON l.provider = ?1 AND l.account = name
-			AND l.at = (SELECT max(at) FROM limits WHERE provider = ?1 AND account = name)`, provider)
+	}, latestLimits, provider)
 	return limits, err
 }
 
@@ -255,12 +263,18 @@ func (s *Store) KeyNamed(ctx context.Context, hash string) (name string, err err
 	return name, err
 }
 
-const messageColumns = `seq, provider, id, at, project, session, model, family, input, output, cw5m, cw1h, cr, account, machine, kind = 'copy', ` + attributionColumns
+// failedTurn is whether a message is a counted turn that didn't end well. The
+// message's ID is domain.TurnMessagePrefix, the turn's source, ":" and its event.
+const failedTurn = `(kind = 'turn' AND EXISTS (SELECT 1 FROM turns t WHERE t.source = messages.machine
+	AND t.event_id = substr(messages.id, length('` + domain.TurnMessagePrefix + `' || messages.machine) + 2) AND t.status <> 'ok'))`
+
+const messageColumns = `seq, provider, id, at, project, session, model, family, input, output, cw5m, cw1h, cr, account, machine, kind = 'copy', ` +
+	failedTurn + `, ` + attributionColumns
 
 func scanMessage(rows *sql.Rows) (m domain.StoredMessage, err error) {
 	t, a := &m.Tokens, &m.Attribution
 	err = rows.Scan(&m.Seq, &m.Provider, &m.ID, &m.At, &m.Project, &m.Session, &m.Model, &m.Family,
-		&t.Input, &t.Output, &t.CacheWrite5m, &t.CacheWrite1h, &t.CacheRead, &m.Account, &m.Machine, &m.Copy,
+		&t.Input, &t.Output, &t.CacheWrite5m, &t.CacheWrite1h, &t.CacheRead, &m.Account, &m.Machine, &m.Copy, &m.Failed,
 		&a.AgentID, &a.Runtime, &a.Flow.TeamID, &a.Flow.ProjectID, &a.Flow.InstanceID, &a.WorkItemID, &a.WorkerRunID, &a.TurnID)
 	return m, err
 }
@@ -344,7 +358,8 @@ func (s *Store) Snapshot(ctx context.Context, messagesSince, readingsSince int64
 		err := rows.Scan(&a.Provider, &a.Account, &a.First, &a.Last)
 		snap.Accounts = append(snap.Accounts, a)
 		return err
-	}, `SELECT provider, account, IFNULL(min(CASE WHEN session IS NOT NULL THEN max(at, 1) END), 0), max(at)
+	}, `SELECT provider, account, IFNULL(min(CASE WHEN session IS NOT NULL THEN max(at, 1) END), 0),
+			IFNULL(max(CASE WHEN NOT `+failedTurn+` THEN at END), 0)
 		FROM messages WHERE account <> '' AND kind <> 'copy' GROUP BY provider, account`)
 	if err != nil {
 		return nil, err

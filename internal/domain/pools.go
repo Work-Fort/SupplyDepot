@@ -64,7 +64,7 @@ type Pool struct {
 	Headroom              float64 // meaningful when HeadroomKnown
 	UpdatedAt             int64
 	Fresh                 bool
-	Metered               bool // the plan reports percentages
+	Metered               bool // there are readings of percentages
 	Limited               bool
 	LimitedAt, RetryAt    int64
 	Estimated             bool
@@ -159,11 +159,52 @@ func (p Pool) resetSince(now int64) bool {
 	return primary
 }
 
-// MeteredPools returns the pools the readings show, by ID. A pool is fresh
-// when its newest reading is at most freshFor old, or it has reset since.
-func MeteredPools(readings []Reading, aliases Aliases, now, freshFor int64, providers []Provider) []Pool {
+// AccountKey names an account of a provider.
+type AccountKey struct{ Provider, Account string }
+
+// MeteredInput is what is known of the accounts of plans that report
+// percentages, by the names that machines give them.
+type MeteredInput struct {
+	Readings []Reading
+	Limits   []Limit
+	Answered map[AccountKey]int64 // when each account last answered
+}
+
+// meteredLimits are the limits that hold an account now, by its name in the
+// fleet. Only an answer after the limit lifts it early. A reading doesn't: it
+// can be older than it says.
+func meteredLimits(in MeteredInput, aliases Aliases, now int64) map[AccountKey]Limit {
+	limits := map[AccountKey]Limit{}
+	for _, l := range in.Limits {
+		if l.Provider == "" || l.Account == "" || l.At <= 0 {
+			continue
+		}
+		key := AccountKey{l.Provider, aliases.Of(l.Account)}
+		latest, ok := limits[key]
+		if !ok || l.At > latest.At || (l.At == latest.At && outlasts(l, latest, Limit.meteredEnd)) {
+			limits[key] = l
+		}
+	}
+	answered := map[AccountKey]int64{}
+	for key, at := range in.Answered {
+		key.Account = aliases.Of(key.Account)
+		answered[key] = max(answered[key], at)
+	}
+	for key, l := range limits {
+		if answered[key] > l.At || now >= l.meteredEnd() {
+			delete(limits, key)
+		}
+	}
+	return limits
+}
+
+// MeteredPools returns the pools the readings show, and those of accounts that
+// only a limit is known of while it holds them, by ID. A pool is fresh when its
+// newest reading is at most freshFor old, or it has reset since, or a limit
+// holds it.
+func MeteredPools(in MeteredInput, aliases Aliases, now, freshFor int64, providers []Provider) []Pool {
 	latest := map[windowKey]Reading{}
-	for _, r := range readings {
+	for _, r := range in.Readings {
 		if r.Account == "" || r.Provider == "" || r.Window == "" || !r.Plausible() {
 			continue
 		}
@@ -208,10 +249,25 @@ func MeteredPools(readings []Reading, aliases Aliases, now, freshFor int64, prov
 		pool.Windows = append(pool.Windows, poolWindow(key.window, r, specs[key.provider+"\x00"+key.window], now))
 		pool.UpdatedAt = max(pool.UpdatedAt, r.At)
 	}
+	limits := meteredLimits(in, aliases, now)
+	for key := range limits {
+		if id := key.Provider + "-" + key.Account; byID[id] == nil {
+			byID[id] = &Pool{ID: id, Provider: key.Provider, Account: key.Account}
+			order = append(order, id)
+		}
+	}
 	sort.Strings(order)
 	pools := make([]Pool, 0, len(order))
 	for _, id := range order {
 		p := byID[id]
+		if l, ok := limits[AccountKey{p.Provider, p.Account}]; ok {
+			p.Limited, p.LimitedAt, p.RetryAt = true, l.At, l.meteredEnd()
+		}
+		if !p.Metered {
+			p.UpdatedAt, p.Fresh = p.LimitedAt, true
+			pools = append(pools, *p)
+			continue
+		}
 		tightest := p.Windows[0]
 		for _, w := range p.Windows[1:] {
 			if w.Percent > tightest.Percent {
@@ -221,6 +277,9 @@ func MeteredPools(readings []Reading, aliases Aliases, now, freshFor int64, prov
 		p.Tightest = tightest.Window
 		p.Headroom = clampPercent(100 - tightest.Percent)
 		p.Fresh = now-p.UpdatedAt <= freshFor || p.resetSince(now)
+		if p.Limited {
+			p.Headroom, p.UpdatedAt, p.Fresh = 0, max(p.UpdatedAt, p.LimitedAt), true
+		}
 		pools = append(pools, *p)
 	}
 	return pools
@@ -233,6 +292,15 @@ func (l Limit) End() int64 {
 		return l.ResetsAt
 	}
 	return max(l.At+TokensShort, l.RetryAt)
+}
+
+// meteredEnd is End for a plan that reports percentages. Its short window isn't
+// what every refusal is about, so a time to retry is taken at its word.
+func (l Limit) meteredEnd() int64 {
+	if l.ResetsAt <= l.At && l.RetryAt > l.At {
+		return l.RetryAt
+	}
+	return l.End()
 }
 
 // TokenPools returns the pools of the token provider, by ID: one for each
@@ -264,7 +332,7 @@ func TokenPools(provider string, uses []TokenUse, limits []Limit, caps map[strin
 			continue
 		}
 		latest := &of(l.Account).limit
-		if l.At > latest.At || (l.At == latest.At && outlasts(l, *latest)) {
+		if l.At > latest.At || (l.At == latest.At && outlasts(l, *latest, Limit.End)) {
 			*latest = l
 		}
 	}
@@ -311,12 +379,12 @@ func TokenPools(provider string, uses []TokenUse, limits []Limit, caps map[strin
 }
 
 // outlasts orders two limits of one moment: one that says when the plan resets
-// wins, then the longer.
-func outlasts(a, b Limit) bool {
+// wins, then the one with the later end.
+func outlasts(a, b Limit, end func(Limit) int64) bool {
 	if x, y := a.ResetsAt > a.At, b.ResetsAt > b.At; x != y {
 		return x
 	}
-	return a.End() > b.End()
+	return end(a) > end(b)
 }
 
 // Recommended is the ID of the fresh pool with the most headroom, or "". A

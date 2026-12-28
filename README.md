@@ -28,7 +28,7 @@ The container image is `ghcr.io/work-fort/supply-depot`. It keeps its database i
 | `GET /v1/pools` | yes | what is left in each account, and which to use |
 | `GET /v1/status?provider=&account=` | yes | an account's use by window and project, `allTime` totals included |
 | `GET /v1/budget?provider=&account=` | yes | whether work may start; also takes `project`, `priority` and `group` |
-| `POST /v1/select` | yes | candidate accounts, best first; one with a limit window used up is held at every priority |
+| `POST /v1/select` | yes | candidate accounts, best first; one at its limit or with a window used up is held at every priority |
 | `GET /v1/reports/usage` | yes | [who used what](#usage-reports), by team, project, board, run, agent, account, model or time |
 | `/v1/policy/shared` | yes | the policy, as `workfort.policy.v1`: read, replace, validate, evaluate, revisions and rollback |
 | anything else under `/v1/` | yes | `401` without a valid sign-in, else `404` |
@@ -117,6 +117,10 @@ A feed is a runtime's use of a provider. Its tokens are counted from one kind of
 A machine can report limits only of accounts that it is known to use: from a response it pushed, or, if it pushes with its
 certificate, from a turn of the last 24 hours. A limit that comes before either waits without any effect. It applies once
 proof comes, and is dropped when the limit ends, after 24 hours at the latest. Sending it again doesn't extend it.
+
+While a limit applies, its account is held at every priority, whatever its readings say. It ends when the plan resets
+(`resetsAt`), else at `retryAt`, else 5 hours after it was hit. On `openai-chatgpt` a limit without `resetsAt` lasts 5 hours
+at least. A later response, or a later counted turn that ended `ok`, lifts it early; a later reading doesn't.
 
 ## Usage reports
 

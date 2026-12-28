@@ -122,6 +122,8 @@ const (
 // StoredMessage is a message and the number of its row.
 type StoredMessage struct {
 	Seq int64
+	// Failed is a counted turn that didn't end well, perhaps at a limit.
+	Failed bool
 	Message
 }
 
@@ -135,7 +137,7 @@ type StoredReading struct {
 type AccountSpan struct {
 	Provider, Account string
 	First             int64 // in a session; 0 when never in one
-	Last              int64
+	Last              int64 // but for Failed turns; 0 when there is nothing else
 }
 
 // Changes are the rows that pushes wrote, up to and including push Rev.
@@ -172,6 +174,8 @@ type UsageStore interface {
 	RecordTurn(ctx context.Context, t Turn, at int64) (bool, error)
 	// HasUsage reports whether a machine pushed a response of an account.
 	HasUsage(ctx context.Context, provider, account, machine string) (bool, error)
+	// LatestLimits are the newest limits of each account of a provider, or of
+	// every provider when it is "". Those of one moment are all there.
 	LatestLimits(ctx context.Context, provider string) ([]Limit, error)
 	Settings(ctx context.Context) (map[string]string, error)
 	Machines(ctx context.Context) (map[string]int64, error)
