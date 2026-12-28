@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-#MISE description="Run tests with the race detector"
+#MISE description="Run tests with the race detector, and the load test without it"
 set -euo pipefail
 
 mkdir -p build
 go test -race -coverprofile=build/coverage.out ./...
+# Its times mean nothing with the race detector on.
+go test -count=1 -run TestRoutingUnderLoad ./cmd/supply-depot

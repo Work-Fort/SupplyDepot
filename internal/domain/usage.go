@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package domain
+
+import "math"
+
+// Times are milliseconds since the epoch, as allot's clients write them. 0
+// means not known.
+const (
+	Hour = int64(3600 * 1000)
+	Day  = 24 * Hour
+	// MaxTime is the end of the year 9999. Subtracting windows from it can't overflow.
+	MaxTime = int64(253402300799999)
+)
+
+// Tokens are the token counts of one response, or a sum of them.
+type Tokens struct {
+	Input, Output, CacheWrite5m, CacheWrite1h, CacheRead int64
+}
+
+// Add adds o to t.
+func (t *Tokens) Add(o Tokens) {
+	t.Input += o.Input
+	t.Output += o.Output
+	t.CacheWrite5m += o.CacheWrite5m
+	t.CacheWrite1h += o.CacheWrite1h
+	t.CacheRead += o.CacheRead
+}
+
+// Total is every kind of token together.
+func (t Tokens) Total() int64 {
+	return t.Input + t.Output + t.CacheWrite5m + t.CacheWrite1h + t.CacheRead
+}
+
+// Units is the cost in input-token equivalents, by the ratios that API prices
+// share across models.
+func (t Tokens) Units() float64 {
+	return float64(t.Input) + 5*float64(t.Output) + 1.25*float64(t.CacheWrite5m) +
+		2*float64(t.CacheWrite1h) + 0.1*float64(t.CacheRead)
+}
+
+// SessionKey names a session. Two machines that name one alike have one each.
+type SessionKey struct{ Machine, Session string }
+
+// Message is the usage of one model response.
+type Message struct {
+	Provider, ID string
+	At           int64
+	Project      string
+	// Session is nil when the machine didn't say, which isn't the same as "".
+	Session       *string
+	Model, Family *string
+	Tokens        Tokens
+	Account       string // as the machine names it; "" when not known
+	Machine       string // set by the store
+}
+
+// SourceLimit is the source of a reading that a provider's refusal implies.
+const SourceLimit = "limit"
+
+// Reading is a plan's percentage in one window at one moment.
+type Reading struct {
+	Provider, Account, Window, Source string
+	At                                int64
+	Percent                           float64
+	ResetsAt                          int64
+	Session                           string
+	Machine                           string // set by the store
+}
+
+// Plausible reports whether the numbers can be real.
+func (r Reading) Plausible() bool {
+	return !math.IsNaN(r.Percent) && !math.IsInf(r.Percent, 0) &&
+		r.At >= 0 && r.At <= MaxTime && r.ResetsAt >= 0 && r.ResetsAt <= MaxTime
+}
+
+// Limit is a refusal for quota, on a plan that reports no percentages.
+type Limit struct {
+	Provider, Account    string
+	At                   int64
+	RetryAt, ResetsAt    int64
+	Session, Model, Code string
+}
+
+// Batch is what one machine sends in one push.
+type Batch struct {
+	Machine  string
+	Messages []Message
+	Readings []Reading
+	Limits   []Limit
+}
+
+// Written counts the rows of a batch that were new.
+type Written struct{ Messages, Readings, Limits int }
+
+// IngestCount counts each item of a push once: new, duplicate or refused.
+type IngestCount struct {
+	Written
+	Duplicates, Refused int
+}
+
+func (m Message) wellFormed() bool {
+	return m.Provider != "" && m.ID != "" && m.Project != "" && m.At >= 0 && m.At <= MaxTime
+}
+
+func (r Reading) wellFormed() bool {
+	return r.Provider != "" && r.Window != "" && r.Source != "" && r.Plausible() && r.Percent >= 0
+}
+
+func (l Limit) wellFormed() bool {
+	return l.Provider != "" && l.Account != "" && l.At > 0 && l.At <= MaxTime &&
+		l.RetryAt >= 0 && l.RetryAt <= MaxTime && l.ResetsAt >= 0 && l.ResetsAt <= MaxTime
+}
+
+// WellFormed returns the items of b that can be stored, and how many can't.
+func (b Batch) WellFormed() (Batch, int) {
+	kept := Batch{Machine: b.Machine}
+	for _, m := range b.Messages {
+		if m.wellFormed() {
+			kept.Messages = append(kept.Messages, m)
+		}
+	}
+	for _, r := range b.Readings {
+		if r.wellFormed() {
+			kept.Readings = append(kept.Readings, r)
+		}
+	}
+	for _, l := range b.Limits {
+		if l.wellFormed() {
+			kept.Limits = append(kept.Limits, l)
+		}
+	}
+	return kept, b.Len() - kept.Len()
+}
+
+// Len counts the items of b.
+func (b Batch) Len() int { return len(b.Messages) + len(b.Readings) + len(b.Limits) }

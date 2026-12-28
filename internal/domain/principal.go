@@ -28,6 +28,9 @@ const (
 	PrincipalUser PrincipalType = "user"
 	// PrincipalMTLS is named by a DNS SAN of a client certificate.
 	PrincipalMTLS PrincipalType = "mtls"
+	// PrincipalKey is named by an access key. It can't be granted a role: a key
+	// may do everything on the routes that take one.
+	PrincipalKey PrincipalType = "key"
 )
 
 // Principal is an authenticated caller, or the subject of a grant.

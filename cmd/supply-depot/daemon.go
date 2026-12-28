@@ -68,13 +68,23 @@ func runDaemon(ctx context.Context, cfg *config.Config) (err error) {
 		tokens, keysRefreshed = verifier, verifier.LastRefresh
 	}
 
+	// The recent usage is read before anyone can ask about it.
+	hub := app.NewHub(store, time.Now)
+	if err := hub.Warm(ctx); err != nil {
+		return fmt.Errorf("read the recent usage: %w", err)
+	}
+	background.Go(func() { hub.Run(ctx) })
+	access := app.NewAccess(store, store, store)
+
 	health := app.NewHealth(store)
 	api := &httpapi.API{
 		Health:  health,
 		Metrics: httpapi.NewMetrics(Version, health, keysRefreshed),
+		Hub:     hub,
+		Access:  access,
 		Version: Version,
 	}
-	servers := []*http.Server{api.Server(cfg.Addr, httpapi.Bearer(tokens))}
+	servers := []*http.Server{api.Server(cfg.Addr, httpapi.Bearer(tokens, access))}
 	if cfg.MTLS.Addr != "" {
 		tlsConfig, err := mtls.ServerConfig(mtls.Files{
 			Cert: cfg.MTLS.CertFile, Key: cfg.MTLS.KeyFile, ClientCA: cfg.MTLS.ClientCAFile,

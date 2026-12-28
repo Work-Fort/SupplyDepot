@@ -20,7 +20,7 @@ func (brokenDB) Ping(context.Context) error { return errors.New("disk I/O error 
 func TestDatabaseDown(t *testing.T) {
 	health := app.NewHealth(brokenDB{})
 	api := &API{Health: health, Metrics: NewMetrics("v1", health, nil), Version: "v1"}
-	h := api.Server("", Bearer(nil)).Handler
+	h := api.Server("", Bearer(nil, nil)).Handler
 	for path, want := range map[string]struct {
 		code int
 		body string

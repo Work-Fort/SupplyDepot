@@ -24,17 +24,25 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const maxReaders = 8
+const (
+	maxReaders = 8
+	maxReports = 2
+)
 
 // Store implements the storage ports.
 //
 // SQLite takes one writer at a time, so writes queue for the one connection of
 // write. In WAL mode reads don't wait for it. The health check has a
-// connection of its own: slow reads that hold all of read can't delay it.
+// connection of its own, and so have the reads of the whole history (reports):
+// however slow they are, they can't delay it or the short reads.
 type Store struct {
-	write  *sql.DB
-	read   *sql.DB
-	health *sql.DB
+	write   *sql.DB
+	read    *sql.DB
+	reports *sql.DB
+	health  *sql.DB
+
+	path string
+	file os.FileInfo // the file that was opened
 }
 
 var (
@@ -61,7 +69,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 
-	s := &Store{}
+	s := &Store{path: path}
+	if s.file, err = os.Stat(path); err != nil {
+		return nil, err
+	}
 	if s.write, err = openPool(path, 1, "journal_mode(wal)", "synchronous(normal)", "foreign_keys(on)"); err != nil {
 		return nil, err
 	}
@@ -69,6 +80,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, errors.Join(err, s.Close())
 	}
 	if s.read, err = openPool(path, maxReaders, "query_only(on)"); err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
+	if s.reports, err = openPool(path, maxReports, "query_only(on)"); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
 	if s.health, err = openPool(path, 1, "query_only(on)"); err != nil {
@@ -108,7 +122,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 // Close closes every connection.
 func (s *Store) Close() error {
 	var errs []error
-	for _, db := range []*sql.DB{s.health, s.read, s.write} {
+	for _, db := range []*sql.DB{s.health, s.reports, s.read, s.write} {
 		if db != nil {
 			errs = append(errs, db.Close())
 		}
@@ -116,10 +130,21 @@ func (s *Store) Close() error {
 	return errors.Join(errs...)
 }
 
-// Ping reads from the database file, which SELECT 1 would not.
+// Ping checks that the database file is still where it was opened, since a
+// deleted one would go on answering, and reads from every table that the
+// service can't work without.
 func (s *Store) Ping(ctx context.Context) error {
-	var n int
-	return s.health.QueryRowContext(ctx, "SELECT count(*) FROM meta").Scan(&n)
+	file, err := os.Stat(s.path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(file, s.file) {
+		return errors.New("the database file was replaced")
+	}
+	var found int
+	return s.health.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM meta) + EXISTS (SELECT 1 FROM messages)
+		+ EXISTS (SELECT 1 FROM readings) + EXISTS (SELECT 1 FROM limits) + EXISTS (SELECT 1 FROM machines)
+		+ EXISTS (SELECT 1 FROM hub_keys) + EXISTS (SELECT 1 FROM settings) + EXISTS (SELECT 1 FROM counters)`).Scan(&found)
 }
 
 // ImportBootstrapAdmins implements domain.GrantStore.
