@@ -94,6 +94,19 @@ func (d *Directory) Members(slug string) ([]Principal, bool) {
 	return t.Members, d != nil
 }
 
+// TeamsOf lists the teams that somebody is in.
+func (d *Directory) TeamsOf(p Principal) []HiveTeamID {
+	var teams []HiveTeamID
+	if d != nil {
+		for _, t := range d.Teams {
+			if slices.Contains(t.Members, p) {
+				teams = append(teams, t.ID)
+			}
+		}
+	}
+	return teams
+}
+
 // HiveAssociation is what Hive says of an agent now.
 type HiveAssociation struct {
 	Teams   []HiveTeamID    // that the agent is in

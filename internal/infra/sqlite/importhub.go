@@ -73,10 +73,11 @@ func (s *Store) ImportHub(ctx context.Context, path string) (messages int64, err
 	}
 	// In the order of the hub's rows, which decides between equal times.
 	res, err := tx.ExecContext(ctx, `INSERT INTO main.messages (provider, id, at, project, session, model, family,
-			input, output, cw5m, cw1h, cr, account, machine, rev)
+			input, output, cw5m, cw1h, cr, account, machine, rev, known)
 		SELECT m.provider, m.id, m.ts, IFNULL(k.key, m.project), m.session, m.model, m.family, IFNULL(m.input, 0),
 			IFNULL(m.output, 0), IFNULL(m.cw5m, 0), IFNULL(m.cw1h, 0), IFNULL(m.cr, 0), IFNULL(m.account, ''),
-			IFNULL(m.machine, ''), ?
+			IFNULL(m.machine, ''), ?, (m.input IS NOT NULL) + 2 * (m.output IS NOT NULL) + 4 * (m.cw5m IS NOT NULL)
+				+ 8 * (m.cw1h IS NOT NULL) + 16 * (m.cr IS NOT NULL)
 		FROM hub.messages m LEFT JOIN hub.project_keys k ON k.path = m.project ORDER BY m.rowid`, rev)
 	if err != nil {
 		return 0, fmt.Errorf("import messages: %w", err)

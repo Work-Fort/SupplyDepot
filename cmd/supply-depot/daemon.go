@@ -22,6 +22,7 @@ import (
 	"github.com/Work-Fort/SupplyDepot/internal/infra/oidc"
 	"github.com/Work-Fort/SupplyDepot/internal/infra/policycodec"
 	"github.com/Work-Fort/SupplyDepot/internal/infra/sqlite"
+	"github.com/Work-Fort/SupplyDepot/web"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -105,7 +106,9 @@ func runDaemon(ctx context.Context, cfg *config.Config) (err error) {
 		Hub:      hub,
 		Access:   access,
 		Policies: app.NewPolicies(access),
+		Reports:  app.NewReports(store, access, time.Now),
 		Version:  Version,
+		UI:       web.Files(),
 
 		WebhookKeys: cfg.WebhookKeys,
 	}

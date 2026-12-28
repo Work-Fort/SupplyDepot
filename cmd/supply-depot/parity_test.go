@@ -174,7 +174,8 @@ func (h *depot) open(t *testing.T) {
 	health := app.NewHealth(store)
 	access := app.NewAccess(store, store, store, policycodec.Codec{}, nil)
 	api := &httpapi.API{Health: health, Metrics: httpapi.NewMetrics("test", health, nil, nil), Access: access,
-		Policies: app.NewPolicies(access), Hub: h.hub, Version: "test"}
+		Policies: app.NewPolicies(access), Hub: h.hub, Version: "test",
+		Reports: app.NewReports(store, access, func() time.Time { return h.now })}
 	h.access, h.api = access, api
 	h.handler = api.Server("", httpapi.Bearer(nil, access)).Handler
 }

@@ -137,6 +137,17 @@ func (o object) attribution() domain.UsageAttribution {
 	}
 }
 
+// known says which counts a message has.
+func (o object) known() (known domain.KnownTokens) {
+	for key, bit := range map[string]domain.KnownTokens{"input": domain.KnowsInput, "output": domain.KnowsOutput,
+		"cw5m": domain.KnowsCacheWrite5m, "cw1h": domain.KnowsCacheWrite1h, "cr": domain.KnowsCacheRead} {
+		if integer(o[key]) >= 0 {
+			known |= bit
+		}
+	}
+	return known
+}
+
 func readBatch(o object) (domain.Batch, error) {
 	b := domain.Batch{Machine: o.text("machine")}
 	messages, err := o.list("messages")
@@ -158,6 +169,7 @@ func readBatch(o object) (domain.Batch, error) {
 			Family: m.optionalText("family"),
 			Tokens: domain.Tokens{Input: m.count("input"), Output: m.count("output"),
 				CacheWrite5m: m.count("cw5m"), CacheWrite1h: m.count("cw1h"), CacheRead: m.count("cr")},
+			Known:       m.known(),
 			Attribution: m.attribution(),
 		})
 	}

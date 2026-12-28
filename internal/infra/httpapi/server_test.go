@@ -5,10 +5,12 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/Work-Fort/SupplyDepot/internal/app"
 )
@@ -36,3 +38,41 @@ func TestDatabaseDown(t *testing.T) {
 		}
 	}
 }
+
+func TestUI(t *testing.T) {
+	health := app.NewHealth(workingDB{})
+	files := fstest.MapFS{"remoteEntry.js": {Data: []byte("1")}, "assets/a.js": {Data: []byte("2")}}
+	ask := func(ui fs.FS, path string) *httptest.ResponseRecorder {
+		api := &API{Health: health, Metrics: NewMetrics("v1", health, nil, nil), Version: "v1", UI: ui}
+		w := httptest.NewRecorder()
+		api.Server("", Bearer(nil, nil)).Handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		return w
+	}
+	for _, c := range []struct {
+		ui         fs.FS
+		path       string
+		code       int
+		body, keep string
+	}{
+		{nil, "/ui/health", 267, `"route":"/quotas"`, "no-store"},
+		{fstest.MapFS{}, "/ui/health", 267, `"status":"ok"`, "no-store"},
+		{nil, "/ui/remoteEntry.js", 404, "not found", "no-store"},
+		{files, "/ui/health", 200, `"ui_hash":"` + uiHash(files) + `"`, "no-store"},
+		{files, "/ui/remoteEntry.js", 200, "1", "no-cache"},
+		{files, "/ui/assets/a.js", 200, "2", "public, max-age=31536000, immutable"},
+		{files, "/ui/assets/b.js", 404, "not found", "no-store"},
+		{files, "/ui/assets/", 404, "not found", "no-store"},
+	} {
+		w := ask(c.ui, c.path)
+		if w.Code != c.code || !strings.Contains(w.Body.String(), c.body) || w.Header().Get("Cache-Control") != c.keep {
+			t.Errorf("%s: %d %q %s", c.path, w.Code, w.Header().Get("Cache-Control"), w.Body)
+		}
+	}
+	if other := uiHash(fstest.MapFS{"remoteEntry.js": {Data: []byte("1")}}); len(other) != 16 || other == uiHash(files) {
+		t.Errorf("hash %q", other)
+	}
+}
+
+type workingDB struct{}
+
+func (workingDB) Ping(context.Context) error { return nil }

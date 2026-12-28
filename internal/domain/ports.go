@@ -193,6 +193,18 @@ type UsageStore interface {
 	SaveMemory(ctx context.Context, memory map[WindowKey]WindowMemory, shares map[string]int64) error
 }
 
+// ReportStore answers usage reports. It reads the records of the window asked
+// for, on connections that no routing question waits for.
+type ReportStore interface {
+	// SumUsage calls f with the sums of each value of q.By, any number of times
+	// for the same one. Accounts are as the machines name them.
+	SumUsage(ctx context.Context, q UsageQuery, f func(UsageKey, UsageSum)) error
+	// LastStored is when any usage in the scope was last stored; 0 when that
+	// isn't known.
+	LastStored(ctx context.Context, scope UsageScope) (int64, error)
+	Settings(ctx context.Context) (map[string]string, error)
+}
+
 // KeyStore finds access keys.
 type KeyStore interface {
 	// KeyNamed is the name of the key in use with this SHA-256 (hex), or "".

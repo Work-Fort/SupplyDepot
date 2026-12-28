@@ -21,7 +21,9 @@ const (
 	CapPushReadings Capability = "allot:readings:push"
 	CapPools        Capability = "allot:pools:read"
 	CapRead         Capability = "allot:usage:read"
-	CapPolicyRead   Capability = "allot:policy:read"
+	// CapReports is for one's own teams only; CapRead is for everyone's usage.
+	CapReports    Capability = "allot:reports:read"
+	CapPolicyRead Capability = "allot:policy:read"
 	// CapPolicyOperate is the delegated admin's: routine changes only.
 	CapPolicyOperate Capability = "allot:policy:operate"
 	CapPolicyAdmin   Capability = "allot:policy:admin"
@@ -50,8 +52,10 @@ var capabilities = []CapabilityInfo{
 		Description: "Send the percentages that providers report. They set every account's headroom, and so where work goes."},
 	{Name: CapPools, Aliases: []string{"pools:read"}, Label: "See the pools", Category: "Usage",
 		Description: "See how much is left in each account."},
-	{Name: CapRead, Aliases: []string{"usage:read"}, Label: "Read usage and budgets", Category: "Usage", Implies: []Capability{CapPools},
-		Description: "Read usage reports, ask for budgets and select accounts. Includes seeing the pools."},
+	{Name: CapRead, Aliases: []string{"usage:read"}, Label: "Read usage and budgets", Category: "Usage", Implies: []Capability{CapPools, CapReports},
+		Description: "Read everyone's usage reports, ask for budgets and select accounts. Includes seeing the pools."},
+	{Name: CapReports, Aliases: []string{"reports:read"}, Label: "Read own usage reports", Category: "Usage",
+		Description: "Read the usage reports of one's own Hive teams, and an agent its own."},
 	{Name: CapPolicyRead, Aliases: []string{"policy:read"}, Label: "Read the policy", Category: "Policy", Privileged: true,
 		Description: "See who may do what, and every earlier version of it."},
 	{Name: CapPolicyOperate, Aliases: []string{"policy:operate"}, Label: "Make routine policy changes", Category: "Policy",

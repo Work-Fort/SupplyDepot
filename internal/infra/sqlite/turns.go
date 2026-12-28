@@ -43,14 +43,14 @@ func kindOf(m *domain.Message) string {
 }
 
 const insertMessage = `INSERT INTO messages
-	(provider, id, at, project, session, model, family, input, output, cw5m, cw1h, cr, account, machine, rev, kind, ` +
+	(provider, id, at, project, session, model, family, input, output, cw5m, cw1h, cr, account, machine, rev, kind, known, stored_at, ` +
 	attributionColumns + `)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ` + attributionValues + `) ON CONFLICT DO NOTHING`
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ` + attributionValues + `) ON CONFLICT DO NOTHING`
 
-func messageArgs(m *domain.Message, machine string, rev int64, kind string) []any {
+func messageArgs(m *domain.Message, machine string, rev, at int64, kind string) []any {
 	return append([]any{m.Provider, m.ID, m.At, m.Project, m.Session, m.Model, m.Family,
 		m.Tokens.Input, m.Tokens.Output, m.Tokens.CacheWrite5m, m.Tokens.CacheWrite1h, m.Tokens.CacheRead,
-		m.Account, machine, rev, kind}, attributionArgs(&m.Attribution)...)
+		m.Account, machine, rev, kind, m.Known, at}, attributionArgs(&m.Attribution)...)
 }
 
 // attributeMessage adds what is missing of a message's attribution. When
@@ -151,11 +151,12 @@ func (s *Store) RecordTurn(ctx context.Context, t domain.Turn, at int64) (bool, 
 	defer tx.Rollback() //nolint:errcheck // does nothing after Commit
 	n, err := execCount(ctx, tx, `INSERT INTO turns (source, event_id, received_at, finished_at, started_at, duration_ms,
 			status, provider, account, model, session, project, agent_name, harness,
-			input, cached_input, output, reasoning, total, `+attributionColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+attributionValues+`) ON CONFLICT DO NOTHING`,
+			input, cached_input, output, reasoning, total, counted, `+attributionColumns+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+attributionValues+`) ON CONFLICT DO NOTHING`,
 		append([]any{t.Source, t.EventID, at, t.FinishedAt, t.StartedAt, t.DurationMS, t.Status, t.Provider, t.Account,
 			t.Model, t.Session, t.Project, t.AgentName, t.Harness, t.Tokens.Input, t.Tokens.CachedInput, t.Tokens.Output,
-			t.Tokens.Reasoning, t.Tokens.Total}, attributionArgs(&t.Attribution)...)...)
+			t.Tokens.Reasoning, t.Tokens.Total,
+			domain.FeedAuthority(t.Attribution.Runtime, t.Provider) == domain.ByTurn}, attributionArgs(&t.Attribution)...)...)
 	if err != nil {
 		return false, fmt.Errorf("store the turn: %w", err)
 	}
@@ -167,7 +168,7 @@ func (s *Store) RecordTurn(ctx context.Context, t domain.Turn, at int64) (bool, 
 		if err != nil {
 			return false, err
 		}
-		if _, err := tx.ExecContext(ctx, insertMessage, messageArgs(m, t.Source, rev, kindTurn)...); err != nil {
+		if _, err := tx.ExecContext(ctx, insertMessage, messageArgs(m, t.Source, rev, at, kindTurn)...); err != nil {
 			return false, fmt.Errorf("store the turn's usage: %w", err)
 		}
 	}

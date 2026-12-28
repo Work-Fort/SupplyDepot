@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -52,7 +53,11 @@ type API struct {
 	Hub      *app.Hub
 	Access   *app.Access
 	Policies *app.Policies
+	Reports  *app.Reports
 	Version  string
+	// UI is the built web UI, rooted at its remoteEntry.js. Without that file
+	// the service says that it has none.
+	UI fs.FS
 	// WebhookKeys are the keys that sign webhooks, any of which will do.
 	// Without one, signatures aren't looked at.
 	WebhookKeys [][]byte
@@ -65,11 +70,12 @@ func (a *API) Server(addr string, auth Authenticator) *http.Server {
 	v1 := http.NewServeMux() // the authenticated operations go here
 	a.hubRoutes(v1)
 	a.policyRoutes(v1)
+	a.reportRoutes(v1)
 	v1.HandleFunc("/", notFound)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", a.health)
-	mux.HandleFunc("GET /ui/health", a.manifest)
+	a.uiRoutes(mux)
 	mux.Handle("GET /metrics", a.metrics(auth))
 	mux.Handle("/v1/", authenticated(auth, v1))
 	mux.HandleFunc("/", notFound)
@@ -113,18 +119,24 @@ func (a *API) health(w http.ResponseWriter, r *http.Request) {
 	write(w, http.StatusOK, &allotv1.HubHealthResponse{Ok: true})
 }
 
-func (a *API) manifest(w http.ResponseWriter, r *http.Request) {
+// manifest answers Pylon. hash names the build of the UI, or is "" without one.
+func (a *API) manifest(w http.ResponseWriter, r *http.Request, hash string) {
 	code, status := statusHeadless, "ok"
+	var uiHash *string
+	if hash != "" {
+		code, uiHash = http.StatusOK, &hash
+	}
 	if !a.Health.OK(r.Context()) {
 		code, status = http.StatusServiceUnavailable, "unhealthy"
 	}
 	write(w, code, &commonv1.ServiceManifest{
 		Name:                "supply-depot",
 		Label:               "Supply Depot",
-		Route:               "/supply-depot",
+		Route:               "/quotas",
 		Display:             "nav",
 		Version:             &a.Version,
 		Status:              &status,
+		UiHash:              uiHash,
 		Capabilities:        []string{policyContract},
 		CapabilityBasePaths: map[string]string{policyContract: policyBase},
 	})
