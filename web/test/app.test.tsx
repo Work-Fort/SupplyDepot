@@ -98,13 +98,14 @@ describe('the page', () => {
     await open(route, answer);
     expect([...el.children].map((c) => c.localName)).toEqual(['void-page']);
     const page = el.querySelector('void-page.depot')!;
-    expect([...page.children].map((c) => c.getAttribute('aria-label') ?? c.localName)).toEqual(['header', view]);
+    expect([...page.children].map((c) => c.getAttribute('aria-label') ?? c.localName)).toEqual(['void-page-head', view]);
   });
 
-  it('is padded by tokens, more so on wide screens, and leaves the gutters to void-page', () => {
-    expect(rules('.depot')).toEqual(['padding-block: var(--void-space-4, 1rem);', 'padding-block: var(--void-space-6, 1.5rem);']);
-    expect(css).toMatch(/@media \(min-width: 40rem\) \{\s*\.depot \{\s*padding-block: var\(--void-space-6/);
-    expect(css).not.toMatch(/padding(-inline[a-z-]*|-left|-right)?:/);
+  it('leaves the spacing of the page to the theme', () => {
+    // Rules of ours are in no cascade layer, so any of these would win from the theme's.
+    expect(css).not.toMatch(/(padding|max-(width|inline-size))[a-z-]*:/);
+    expect(css).not.toMatch(/void-(page|page-head|section|card-grid)\b[^{}]*\{/);
+    expect(rules('.depot')).toEqual([]);
   });
 
   it('is not widened by hidden tables or long IDs', () => {

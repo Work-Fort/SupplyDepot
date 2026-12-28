@@ -46,14 +46,14 @@ export function Pools(props: { client: Client }) {
     });
 
   return (
-    <section aria-label="Pools" class="depot-view">
+    <void-section role="region" aria-label="Pools">
       <Connection answer={answer()} reload={reload} retries />
       <Refusal answer={answer()} forbidden="You may not see the pools. Someone who edits the policy can give you pools:read." />
       <Show when={!answer().data && answer().loading && !answer().error}>
-        <div class="depot-cards" aria-busy="true">
+        <void-card-grid aria-busy="true">
           <void-skeleton shape="rectangular" class="depot-skeleton" />
           <void-skeleton shape="rectangular" class="depot-skeleton" />
-        </div>
+        </void-card-grid>
       </Show>
       <Show when={answer().data}>
         {(data) => (
@@ -64,18 +64,18 @@ export function Pools(props: { client: Client }) {
                 {found().length} of {data().pools.length} pools
               </span>
             </div>
-            <div class="depot-cards">
+            <void-card-grid>
               <For each={found().slice(0, shown())} keyed={(p: QuotaPool) => p.id}>
                 {(pool) => <Pool pool={pool()} data={data()} now={serverNow(data())} />}
               </For>
-            </div>
+            </void-card-grid>
             <Show when={found().length > shown()}>
               <void-button onClick={() => setShown(shown() + PAGE)}>Show more</void-button>
             </Show>
           </Show>
         )}
       </Show>
-    </section>
+    </void-section>
   );
 }
 
