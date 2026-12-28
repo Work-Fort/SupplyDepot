@@ -14,7 +14,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Work-Fort/SupplyDepot/internal/config"
-	"github.com/Work-Fort/SupplyDepot/internal/infra/sqlite"
 )
 
 // Version is set at link time.
@@ -62,7 +61,7 @@ func rootCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			store, err := sqlite.Open(cmd.Context(), cfg.DB)
+			store, err := openStore(cmd.Context(), cfg.DB)
 			if err != nil {
 				return err
 			}

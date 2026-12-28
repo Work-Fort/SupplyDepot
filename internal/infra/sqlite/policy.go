@@ -107,7 +107,7 @@ func insertPolicy(ctx context.Context, tx *sql.Tx, r *domain.PolicyRevision) err
 
 // adoptHubPolicy makes the policy that allot-hub kept as a setting the first
 // revision.
-func adoptHubPolicy(ctx context.Context, tx *sql.Tx) error {
+func (s *Store) adoptHubPolicy(ctx context.Context, tx *sql.Tx) error {
 	var text string
 	err := tx.QueryRowContext(ctx, "SELECT value FROM main.settings WHERE key = ?", domain.SettingPolicy).Scan(&text)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -119,7 +119,7 @@ func adoptHubPolicy(ctx context.Context, tx *sql.Tx) error {
 	if head, err := policyHead(ctx, tx); err != nil || head != 0 {
 		return err
 	}
-	if text, err = domain.AdoptHubPolicy(text); err != nil {
+	if text, err = s.adoptPolicy(text); err != nil {
 		return err
 	}
 	if err := insertPolicy(ctx, tx, &domain.PolicyRevision{Text: text, By: "supply-depot", Note: "Imported from allot-hub"}); err != nil {
@@ -137,7 +137,7 @@ func (s *Store) adoptOldPolicy(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck // does nothing after Commit
-	err = adoptHubPolicy(ctx, tx)
+	err = s.adoptHubPolicy(ctx, tx)
 	if errors.Is(err, domain.ErrPolicyDocument) {
 		slog.Warn("the policy imported from allot-hub can't be read and allows nothing", "err", err)
 		return nil

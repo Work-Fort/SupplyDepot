@@ -73,7 +73,7 @@ func (p *Policies) Revision(ctx context.Context, revision int64) (*PolicyVersion
 		return nil, ErrNoRevision
 	}
 	v := &PolicyVersion{PolicyRevision: *r}
-	if d, _, err := domain.ReadPolicy(r.Text); err == nil {
+	if d, _, err := domain.ReadPolicy(p.access.codec, r.Text); err == nil {
 		v.Policy = d.Policy
 	}
 	return v, nil
@@ -99,12 +99,12 @@ func (p *Policies) read(ctx context.Context, now *policyInForce, draft PolicyDra
 			return nil, report, nil
 		}
 		var err error
-		if text, err = now.document.With(*draft.Policy); err != nil {
+		if text, err = p.access.codec.Update(now.document, *draft.Policy); err != nil {
 			return nil, nil, err
 		}
-		report.CommentsDropped = max(0, domain.Comments(now.document.Text())-domain.Comments(text))
+		report.CommentsDropped = max(0, p.access.codec.Comments(now.document.Text())-p.access.codec.Comments(text))
 	}
-	document, issues, _ := domain.ReadPolicy(text)
+	document, issues, _ := domain.ReadPolicy(p.access.codec, text)
 	report.Issues = append(report.Issues, issues...)
 	if slices.ContainsFunc(report.Issues, func(i domain.PolicyIssue) bool { return !i.Warning }) {
 		return nil, report, nil

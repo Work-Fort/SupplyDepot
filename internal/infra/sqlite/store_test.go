@@ -14,9 +14,18 @@ import (
 	"github.com/Work-Fort/SupplyDepot/internal/domain"
 )
 
+// adopt keeps a policy as it is. What a real one becomes is tested where the
+// adapters are put together.
+func adopt(text string) (string, error) {
+	if text == "{" {
+		return "", domain.ErrPolicyDocument
+	}
+	return text, nil
+}
+
 func open(t *testing.T, path string) *Store {
 	t.Helper()
-	s, err := Open(t.Context(), path)
+	s, err := Open(t.Context(), path, adopt)
 	if err != nil {
 		t.Fatal(err)
 	}

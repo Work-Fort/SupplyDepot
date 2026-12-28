@@ -1,24 +1,33 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package domain
+package policycodec
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Work-Fort/SupplyDepot/internal/domain"
 )
 
-func read(t *testing.T, text string) *PolicyDocument {
+var codec Codec
+
+func read(t *testing.T, text string) *domain.PolicyDocument {
 	t.Helper()
-	d, issues, err := ReadPolicy(text)
+	d, issues, err := domain.ReadPolicy(codec, text)
 	if err != nil {
 		t.Fatalf("%s: %v", text, issues)
 	}
 	return d
 }
 
-func cert(name string) Principal { return Principal{Type: PrincipalMTLS, Name: name} }
-func user(name string) Principal { return Principal{Type: PrincipalUser, Name: name} }
+func cert(name string) domain.Principal {
+	return domain.Principal{Type: domain.PrincipalMTLS, Name: name}
+}
+func user(name string) domain.Principal {
+	return domain.Principal{Type: domain.PrincipalUser, Name: name}
+}
 
 func TestPolicy(t *testing.T) {
 	d := read(t, `{
@@ -35,36 +44,36 @@ func TestPolicy(t *testing.T) {
 			{"principals": ["*"], "capabilities": ["allot:pools:read"]},
 		],
 	}`)
-	teams := &Directory{Teams: []HiveTeam{{ID: "tm_1", Slug: "moose", Members: []Principal{user("kim"), cert("elk")}}}}
-	b := NewRulebook(d.Policy, []Principal{user("root")}, teams)
+	teams := &domain.Directory{Teams: []domain.HiveTeam{{ID: "tm_1", Slug: "moose", Members: []domain.Principal{user("kim"), cert("elk")}}}}
+	b := domain.NewRulebook(d.Policy, []domain.Principal{user("root")}, teams)
 	for _, c := range []struct {
-		who  Principal
-		what Capability
+		who  domain.Principal
+		what domain.Capability
 		want bool
 	}{
-		{cert("node-1"), CapPush, true}, {cert("build"), CapPush, true}, {cert("node-1"), CapPushReadings, false},
-		{cert("node-1"), CapRead, false}, {cert("builder"), CapPush, false}, {cert("read//er"), CapRead, true},
-		{cert("boss"), CapPushReadings, true}, {cert("boss"), CapPolicyAdmin, true},
+		{cert("node-1"), domain.CapPush, true}, {cert("build"), domain.CapPush, true}, {cert("node-1"), domain.CapPushReadings, false},
+		{cert("node-1"), domain.CapRead, false}, {cert("builder"), domain.CapPush, false}, {cert("read//er"), domain.CapRead, true},
+		{cert("boss"), domain.CapPushReadings, true}, {cert("boss"), domain.CapPolicyAdmin, true},
 		// The same name signed in another way is somebody else.
-		{user("node-1"), CapPush, false}, {user("boss"), CapPush, false}, {cert("root"), CapPolicyAdmin, false},
-		{user("root"), CapPolicyAdmin, true}, {cert("pat"), CapRead, false}, {user("pat"), CapRead, true},
-		{Principal{Type: PrincipalKey, Name: "boss"}, CapPush, false}, {Principal{}, CapPools, false},
+		{user("node-1"), domain.CapPush, false}, {user("boss"), domain.CapPush, false}, {cert("root"), domain.CapPolicyAdmin, false},
+		{user("root"), domain.CapPolicyAdmin, true}, {cert("pat"), domain.CapRead, false}, {user("pat"), domain.CapRead, true},
+		{domain.Principal{Type: domain.PrincipalKey, Name: "boss"}, domain.CapPush, false}, {domain.Principal{}, domain.CapPools, false},
 		// Reading usage includes the pools; a wildcard gives nothing privileged.
-		{cert("read//er"), CapPools, true}, {cert("anyone"), CapPools, true}, {cert("anyone"), CapRead, false},
-		{cert("all-reads"), CapRead, true}, {cert("all-reads"), CapPolicyRead, false}, {cert("all-reads"), CapPush, false},
-		{cert("operator"), CapPolicyRead, true}, {cert("operator"), CapPolicyAdmin, false},
-		{user("kim"), CapPushReadings, true}, {cert("elk"), CapPushReadings, true}, {cert("kim"), CapPushReadings, false},
+		{cert("read//er"), domain.CapPools, true}, {cert("anyone"), domain.CapPools, true}, {cert("anyone"), domain.CapRead, false},
+		{cert("all-reads"), domain.CapRead, true}, {cert("all-reads"), domain.CapPolicyRead, false}, {cert("all-reads"), domain.CapPush, false},
+		{cert("operator"), domain.CapPolicyRead, true}, {cert("operator"), domain.CapPolicyAdmin, false},
+		{user("kim"), domain.CapPushReadings, true}, {cert("elk"), domain.CapPushReadings, true}, {cert("kim"), domain.CapPushReadings, false},
 	} {
 		if got := b.Decide(c.who, c.what); got.Allowed != c.want {
 			t.Errorf("%s %s: %+v", c.who, c.what, got)
 		}
 	}
 
-	unknown := NewRulebook(d.Policy, nil, (*Directory)(nil))
-	if got := unknown.Decide(cert("elk"), CapPushReadings); got.Allowed || got.Reason != DeniedTeamUnknown {
+	unknown := domain.NewRulebook(d.Policy, nil, (*domain.Directory)(nil))
+	if got := unknown.Decide(cert("elk"), domain.CapPushReadings); got.Allowed || got.Reason != domain.DeniedTeamUnknown {
 		t.Errorf("a team that isn't known: %+v", got)
 	}
-	names := func(list []PolicyDecision) string {
+	names := func(list []domain.PolicyDecision) string {
 		var out []string
 		for _, d := range list {
 			if !d.Allowed {
@@ -74,13 +83,13 @@ func TestPolicy(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
-	if got := names(b.WhoMay(CapPushReadings)); got != "boss elk user:kim user:root" {
+	if got := names(b.WhoMay(domain.CapPushReadings)); got != "boss elk user:kim user:root" {
 		t.Errorf("who may push readings: %s", got)
 	}
-	if got := names(unknown.WhoMay(CapPushReadings)); got != "boss team:moose" {
+	if got := names(unknown.WhoMay(domain.CapPushReadings)); got != "boss team:moose" {
 		t.Errorf("who may, without teams: %s", got)
 	}
-	if got := b.Decide(cert("node-1"), CapPush).Sources; len(got) != 1 || got[0] != (GrantSource{Rule: "rules[0]", Matched: "group:nodes", Grant: "usage:push"}) {
+	if got := b.Decide(cert("node-1"), domain.CapPush).Sources; len(got) != 1 || got[0] != (domain.GrantSource{Rule: "rules[0]", Matched: "group:nodes", Grant: "usage:push"}) {
 		t.Errorf("sources: %+v", got)
 	}
 }
@@ -99,13 +108,13 @@ func TestBadPolicies(t *testing.T) {
 		`{"allot": [{"principals": ["a"], "capabilities": ["*"], "unless": ["b"]}]}`, `{"allot": [{"principals": ["a"], "Capabilities": ["*"]}]}`,
 		`{"allot": [], "tests": [{"allow": ["usage:push"]}]}`, `{"allot": [], "tests": [{"principal": "a*"}]}`,
 		`{"allot": [], "tests": [{"principal": "a", "deny": ["*"]}]}`, `{"allot": [], "tests": [{"principal": "a", "resource": {"repo": "x"}}]}`,
-		`{"allot": []}` + strings.Repeat(" ", maxPolicyBytes),
+		`{"allot": []}` + strings.Repeat(" ", 1<<20),
 	} {
-		if d, _, err := ReadPolicy(text); err == nil {
+		if d, _, err := domain.ReadPolicy(codec, text); err == nil {
 			t.Errorf("%.80s: %+v", text, d.Policy)
 		}
 	}
-	_, issues, _ := ReadPolicy("{\"allot\": [\n  {\"principals\": [\"a\"], \"capabilities\": [\"root\"]}]}")
+	_, issues, _ := domain.ReadPolicy(codec, "{\"allot\": [\n  {\"principals\": [\"a\"], \"capabilities\": [\"root\"]}]}")
 	if len(issues) != 1 || issues[0].Line != 2 || issues[0].Column != 42 || issues[0].Path != "rules[0].grants[0].permission" {
 		t.Errorf("where: %+v", issues)
 	}
@@ -114,27 +123,27 @@ func TestBadPolicies(t *testing.T) {
 // TestAdoptHubPolicy: "*" in a hub's policy never was the right to change it.
 func TestAdoptHubPolicy(t *testing.T) {
 	const plain = `{"allot": [{"principals": ["a"], "capabilities": ["usage:push"]}]} // as it was`
-	if got, err := AdoptHubPolicy(plain); err != nil || got != plain {
+	if got, err := domain.AdoptHubPolicy(codec, plain); err != nil || got != plain {
 		t.Errorf("%s, %v", got, err)
 	}
-	text, err := AdoptHubPolicy(`{"flow": [1], "allot": [
+	text, err := domain.AdoptHubPolicy(codec, `{"flow": [1], "allot": [
 		// the boss
 		{"principals": ["boss"], "capabilities": ["*"]}]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := read(t, text)
-	b := NewRulebook(d.Policy, nil, nil)
-	for _, c := range Capabilities() {
+	b := domain.NewRulebook(d.Policy, nil, nil)
+	for _, c := range domain.Capabilities() {
 		if got := b.Decide(cert("boss"), c.Name).Allowed; got == c.Privileged {
 			t.Errorf("%s: %v", c.Name, got)
 		}
 	}
-	if d.other["flow"] == nil {
+	if !strings.Contains(text, `"flow"`) {
 		t.Errorf("another service's key is gone: %s", text)
 	}
-	if _, err := AdoptHubPolicy(`{`); err == nil {
-		t.Error("adopted what can't be read")
+	if _, err := domain.AdoptHubPolicy(codec, `{`); !errors.Is(err, domain.ErrPolicyDocument) {
+		t.Errorf("adopted what can't be read: %v", err)
 	}
 }
 
@@ -156,21 +165,21 @@ func TestStructuredReplaceKeepsTheRest(t *testing.T) {
 		],
 	}`
 	d := read(t, text)
-	if got, err := d.With(d.Policy); err != nil || got != text {
+	if got, err := codec.Update(d, d.Policy); err != nil || got != text {
 		t.Errorf("unchanged: %s %v", got, err)
 	}
-	p := Policy{
-		Groups: []PolicyGroup{{Name: "nodes", Members: []string{"a", "c"}}, {Name: "none"}},
-		Rules: []PolicyRule{d.Policy.Rules[1],
+	p := domain.Policy{
+		Groups: []domain.PolicyGroup{{Name: "nodes", Members: []string{"a", "c"}}, {Name: "none"}},
+		Rules: []domain.PolicyRule{d.Policy.Rules[1],
 			{ID: "push", Principals: []string{"group:nodes"}, Capabilities: []string{"usage:push", "readings:push"}}},
-		Tests: []PolicyTest{{Principal: "a", Allow: []string{"usage:push"}}},
+		Tests: []domain.PolicyTest{{Principal: "a", Allow: []string{"usage:push"}}},
 	}
-	got, err := d.With(p)
+	got, err := codec.Update(d, p)
 	if err != nil {
 		t.Fatal(err)
 	}
 	next := read(t, got)
-	if !slices.EqualFunc(next.Policy.Rules, p.Rules, PolicyRule.equal) || !slices.EqualFunc(next.Policy.Tests, p.Tests, PolicyTest.equal) ||
+	if !slices.EqualFunc(next.Policy.Rules, p.Rules, domain.PolicyRule.Equal) || !slices.EqualFunc(next.Policy.Tests, p.Tests, domain.PolicyTest.Equal) ||
 		len(next.Policy.Groups) != 2 || !slices.Equal(next.Policy.Groups[0].Members, p.Groups[0].Members) {
 		t.Errorf("not what was asked for: %+v", next.Policy)
 	}
@@ -179,7 +188,7 @@ func TestStructuredReplaceKeepsTheRest(t *testing.T) {
 			t.Errorf("%s is gone:\n%s", kept, got)
 		}
 	}
-	if before, after := Comments(text), Comments(got); before != 7 || after >= before || strings.Contains(got, "inside") {
+	if before, after := codec.Comments(text), codec.Comments(got); before != 7 || after >= before || strings.Contains(got, "inside") {
 		t.Errorf("%d comments, then %d:\n%s", before, after, got)
 	}
 }
@@ -196,8 +205,8 @@ func TestDelegatedChanges(t *testing.T) {
 		],
 		"tests": [{"principal": "node-1", "deny": ["policy:admin"]}],
 	}`
-	teams := &Directory{Teams: []HiveTeam{{ID: "tm_1", Slug: "moose", Members: []Principal{cert("elk")}},
-		{ID: "tm_2", Slug: "admins", Members: []Principal{cert("op-1")}}}}
+	teams := &domain.Directory{Teams: []domain.HiveTeam{{ID: "tm_1", Slug: "moose", Members: []domain.Principal{cert("elk")}},
+		{ID: "tm_2", Slug: "admins", Members: []domain.Principal{cert("op-1")}}}}
 	now := read(t, base)
 	rule := func(rest string) string { return strings.Replace(base, `"allot": [`, `"allot": [`+rest+`,`, 1) }
 	for name, c := range map[string]struct {
@@ -229,12 +238,12 @@ func TestDelegatedChanges(t *testing.T) {
 		"a test less":               {strings.Replace(base, `{"principal": "node-1", "deny": ["policy:admin"]}`, "", 1), false},
 		"another service":           {strings.Replace(base, `"flow": []`, `"flow": [1]`, 1), false},
 	} {
-		if why := now.NeedsPolicyAdmin(read(t, c.text), cert("op-1"), []Principal{user("root")}, teams); (why == "") != c.ok {
+		if why := now.NeedsPolicyAdmin(read(t, c.text), cert("op-1"), []domain.Principal{user("root")}, teams); (why == "") != c.ok {
 			t.Errorf("%s: %q", name, why)
 		}
 	}
 	next := read(t, rule(`{"principals": ["team:moose"], "capabilities": ["usage:read"]}`))
-	if why := now.NeedsPolicyAdmin(next, cert("op-1"), nil, (*Directory)(nil)); why == "" {
+	if why := now.NeedsPolicyAdmin(next, cert("op-1"), nil, (*domain.Directory)(nil)); why == "" {
 		t.Error("a team that may hold an admin")
 	}
 }

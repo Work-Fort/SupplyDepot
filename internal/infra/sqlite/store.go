@@ -43,6 +43,8 @@ type Store struct {
 
 	path string
 	file os.FileInfo // the file that was opened
+
+	adoptPolicy AdoptPolicy
 }
 
 var (
@@ -50,9 +52,13 @@ var (
 	_ domain.GrantStore = (*Store)(nil)
 )
 
+// AdoptPolicy turns the text of an allot-hub policy into that of one of this
+// service. Its error wraps domain.ErrPolicyDocument when it can't be read.
+type AdoptPolicy func(text string) (string, error)
+
 // Open opens the database file at path, creating it if needed, and brings its
-// schema up to date.
-func Open(ctx context.Context, path string) (*Store, error) {
+// schema up to date. A policy that allot-hub left there goes through adopt.
+func Open(ctx context.Context, path string, adopt AdoptPolicy) (*Store, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -69,7 +75,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 
-	s := &Store{path: path}
+	s := &Store{path: path, adoptPolicy: adopt}
 	if s.file, err = os.Stat(path); err != nil {
 		return nil, err
 	}

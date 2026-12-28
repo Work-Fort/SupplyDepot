@@ -20,10 +20,18 @@ import (
 	"github.com/Work-Fort/SupplyDepot/internal/infra/httpapi"
 	"github.com/Work-Fort/SupplyDepot/internal/infra/mtls"
 	"github.com/Work-Fort/SupplyDepot/internal/infra/oidc"
+	"github.com/Work-Fort/SupplyDepot/internal/infra/policycodec"
 	"github.com/Work-Fort/SupplyDepot/internal/infra/sqlite"
 )
 
 const shutdownTimeout = 10 * time.Second
+
+// openStore opens the database at path.
+func openStore(ctx context.Context, path string) (*sqlite.Store, error) {
+	return sqlite.Open(ctx, path, func(text string) (string, error) {
+		return domain.AdoptHubPolicy(policycodec.Codec{}, text)
+	})
+}
 
 // runDaemon serves until ctx ends or a listener fails.
 func runDaemon(ctx context.Context, cfg *config.Config) (err error) {
@@ -33,7 +41,7 @@ func runDaemon(ctx context.Context, cfg *config.Config) (err error) {
 	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
-	store, err := sqlite.Open(ctx, cfg.DB)
+	store, err := openStore(ctx, cfg.DB)
 	if err != nil {
 		return err
 	}
@@ -88,7 +96,7 @@ func runDaemon(ctx context.Context, cfg *config.Config) (err error) {
 		background.Go(func() { teams.Run(ctx) })
 		directoryChecked = teams.Checked
 	}
-	access := app.NewAccess(store, store, store, teams)
+	access := app.NewAccess(store, store, store, policycodec.Codec{}, teams)
 
 	health := app.NewHealth(store)
 	api := &httpapi.API{

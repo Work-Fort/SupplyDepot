@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/Work-Fort/SupplyDepot/internal/config"
-	"github.com/Work-Fort/SupplyDepot/internal/infra/sqlite"
 )
 
 // TestRoutingUnderLoad asks for health, budgets and selections while pushes
@@ -28,7 +27,7 @@ import (
 func TestRoutingUnderLoad(t *testing.T) {
 	const history, accounts = 220_000, 4
 	path, now := filepath.Join(t.TempDir(), "x.db"), time.Now().UnixMilli()
-	store, err := sqlite.Open(context.Background(), path)
+	store, err := openStore(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

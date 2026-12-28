@@ -9,6 +9,8 @@ import (
 
 // TestAttribution: a board named after a product runs under Flow's umbrella
 // project, and its agents belong to yet another project in Hive.
+func cert(name string) Principal { return Principal{Type: PrincipalMTLS, Name: name} }
+
 func TestAttribution(t *testing.T) {
 	d := &Directory{ETag: "1", Teams: []HiveTeam{
 		{ID: "tm_a", Slug: "moose", Members: []Principal{cert("elk-dev"), cert("elk-lead")}, Projects: []HiveProject{
