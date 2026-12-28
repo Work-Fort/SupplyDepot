@@ -43,14 +43,14 @@ func kindOf(m *domain.Message) string {
 }
 
 const insertMessage = `INSERT INTO messages
-	(provider, id, at, project, session, model, family, input, output, cw5m, cw1h, cr, account, machine, rev, kind, known, stored_at, ` +
+	(provider, id, at, project, session, model, family, input, output, cw5m, cw1h, cr, account, machine, rev, kind, known, stored_at, proven, ` +
 	attributionColumns + `)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ` + attributionValues + `) ON CONFLICT DO NOTHING`
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ` + attributionValues + `) ON CONFLICT DO NOTHING`
 
-func messageArgs(m *domain.Message, machine string, rev, at int64, kind string) []any {
+func messageArgs(m *domain.Message, machine string, proven bool, rev, at int64, kind string) []any {
 	return append([]any{m.Provider, m.ID, m.At, m.Project, m.Session, m.Model, m.Family,
 		m.Tokens.Input, m.Tokens.Output, m.Tokens.CacheWrite5m, m.Tokens.CacheWrite1h, m.Tokens.CacheRead,
-		m.Account, machine, rev, kind, m.Known, at}, attributionArgs(&m.Attribution)...)
+		m.Account, machine, rev, kind, m.Known, at, proven}, attributionArgs(&m.Attribution)...)
 }
 
 // attributeMessage adds what is missing of a message's attribution. When
@@ -168,7 +168,7 @@ func (s *Store) RecordTurn(ctx context.Context, t domain.Turn, at int64) (bool, 
 		if err != nil {
 			return false, err
 		}
-		if _, err := tx.ExecContext(ctx, insertMessage, messageArgs(m, t.Source, rev, at, kindTurn)...); err != nil {
+		if _, err := tx.ExecContext(ctx, insertMessage, messageArgs(m, t.Source, true, rev, at, kindTurn)...); err != nil {
 			return false, fmt.Errorf("store the turn's usage: %w", err)
 		}
 	}

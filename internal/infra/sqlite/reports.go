@@ -41,6 +41,9 @@ func (w *where) add(condition string, args ...any) {
 }
 
 func anyOf[T ~string](column string, values []T) (string, []any) {
+	if len(values) == 0 {
+		return "0", nil
+	}
 	args := make([]any, len(values))
 	for i, v := range values {
 		args[i] = string(v)
@@ -49,14 +52,16 @@ func anyOf[T ~string](column string, values []T) (string, []any) {
 }
 
 // selected are the conditions of q on a table whose records have their time in
-// the column at.
-func selected(q *domain.UsageQuery, at string) *where {
+// the column at. sent is the condition for a sender's records.
+func selected(q *domain.UsageQuery, at, sent string) *where {
 	w := &where{}
 	w.add(at+" >= ? AND "+at+" < ?", q.Start, q.End)
 	if !q.Scope.All {
 		teams, args := anyOf("flow_team_id", q.Scope.Teams)
-		agents, more := anyOf("agent_id", q.Scope.Agents)
-		w.add("("+teams+" OR "+agents+")", append(args, more...)...)
+		if q.Scope.Sender != "" {
+			teams, args = teams+" OR "+sent, append(args, q.Scope.Sender)
+		}
+		w.add("("+teams+")", args...)
 	}
 	a := &q.Attribution
 	for _, f := range []struct{ column, value string }{
@@ -74,6 +79,13 @@ func selected(q *domain.UsageQuery, at string) *where {
 	}
 	return w
 }
+
+// The records that a certificate's holder sent. A push without a certificate
+// can name any machine, so it isn't one of them.
+const (
+	sentResponses = "(proven AND machine = ?)"
+	sentTurns     = "source = ?"
+)
 
 // A response's total is the sum of its parts once input and output are known.
 const sumResponses = `SELECT %s, count(*), count(*), 0, 0,
@@ -99,8 +111,10 @@ func (s *Store) SumUsage(ctx context.Context, q domain.UsageQuery, f func(domain
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck // it only reads
-	for _, from := range []struct{ query, at string }{{sumResponses, "at"}, {sumTurns, "finished_at"}} {
-		w := selected(&q, from.at)
+	for _, from := range []struct{ query, at, sent string }{
+		{sumResponses, "at", sentResponses}, {sumTurns, "finished_at", sentTurns},
+	} {
+		w := selected(&q, from.at, from.sent)
 		key := dimensions[q.By]
 		if strings.Contains(key, "%") {
 			key = fmt.Sprintf(key, from.at)
@@ -127,10 +141,10 @@ func (s *Store) SumUsage(ctx context.Context, q domain.UsageQuery, f func(domain
 // LastStored implements domain.ReportStore. Each of its lookups is one step in
 // an index.
 func (s *Store) LastStored(ctx context.Context, scope domain.UsageScope) (last int64, err error) {
-	look := func(condition string, args ...any) error {
+	look := func(responses, turns string, args ...any) error {
 		for _, query := range []string{
-			"SELECT IFNULL(max(stored_at), 0) FROM messages WHERE kind = 'response'" + condition,
-			"SELECT IFNULL(max(received_at), 0) FROM turns WHERE true" + condition,
+			"SELECT IFNULL(max(stored_at), 0) FROM messages WHERE kind = 'response'" + responses,
+			"SELECT IFNULL(max(received_at), 0) FROM turns WHERE true" + turns,
 		} {
 			var at int64
 			if err := s.read.QueryRowContext(ctx, query, args...).Scan(&at); err != nil {
@@ -141,15 +155,15 @@ func (s *Store) LastStored(ctx context.Context, scope domain.UsageScope) (last i
 		return nil
 	}
 	if scope.All {
-		return last, look("")
+		return last, look("", "")
 	}
 	for _, team := range scope.Teams {
-		if err := look(" AND flow_team_id = ?", string(team)); err != nil {
+		if err := look(" AND flow_team_id = ?", " AND flow_team_id = ?", string(team)); err != nil {
 			return 0, err
 		}
 	}
-	for _, agent := range scope.Agents {
-		if err := look(" AND agent_id = ?", agent); err != nil {
+	if scope.Sender != "" {
+		if err := look(" AND "+sentResponses, " AND "+sentTurns, scope.Sender); err != nil {
 			return 0, err
 		}
 	}

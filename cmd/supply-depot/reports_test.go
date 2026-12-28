@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/Work-Fort/SupplyDepot/internal/app"
 	"github.com/Work-Fort/SupplyDepot/internal/domain"
+	"github.com/Work-Fort/SupplyDepot/internal/infra/policycodec"
 )
 
 // vector is one of Proto's contract vectors for usage reports.
@@ -119,7 +121,7 @@ func (h *depot) follow(t *testing.T, teams []domain.HiveTeam, policy string) {
 	if err := directory.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	h.access = app.NewAccess(h.store, h.store, h.store, directory)
+	h.access = app.NewAccess(h.store, h.store, h.store, policycodec.Codec{}, directory)
 	h.api.Access, h.api.Reports = h.access, app.NewReports(h.store, h.access, clock)
 	h.exec(t, `INSERT INTO policy_revisions (sha256, document, created_by, note, created_at) VALUES ('', ?, 'test', '', 0)`, policy)
 }
@@ -186,11 +188,6 @@ func (h *depot) report(t *testing.T, p domain.Principal, q url.Values) (int, []b
 func TestUsageReportContract(t *testing.T) {
 	ran := 0
 	for _, v := range readVectors(t) {
-		if v.ID == "mixed-coverage" {
-			// It has a scanner for agy on adjutant-native, where domain.FeedAuthority
-			// counts turns. TestReportOfPushes has the same case on other feeds.
-			continue
-		}
 		t.Run(v.ID, func(t *testing.T) {
 			h := newDepot(t, map[string]string{"hub.fresh_for_ms": "3600000"})
 			h.now = time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
@@ -204,7 +201,8 @@ func TestUsageReportContract(t *testing.T) {
 			for i := range v.Records.Responses {
 				m, ok := v.Records.Responses[i].response()
 				exact = exact && ok
-				b, _ := domain.Batch{Machine: "m", Messages: []domain.Message{m}}.WellFormed()
+				// An agent reads what its own certificate sent.
+				b, _ := domain.Batch{Machine: cmp.Or(m.Attribution.AgentID, "m"), Proven: true, Messages: []domain.Message{m}}.WellFormed()
 				if _, err := h.store.Ingest(context.Background(), b, stored.UnixMilli()); err != nil {
 					t.Fatal(err)
 				}
@@ -410,6 +408,63 @@ func TestReportPages(t *testing.T) {
 	q.Set("page_token", "x")
 	if code, _ := h.report(t, reader, q); code != 400 {
 		t.Errorf("a made-up token: %d", code)
+	}
+}
+
+// TestReportOfOwnUsage checks that an agent sees what its own certificate sent,
+// and nothing that others only say is of it.
+func TestReportOfOwnUsage(t *testing.T) {
+	native := readAdjutantFixture(t, "native")
+	h := newTurnDepot(t)
+	h.follow(t, nil, `{"allot": [{"principals": ["*", "user:*"], "capabilities": ["reports:read", "usage:push"]}]}`)
+	at := h.now.Add(-time.Hour).UnixMilli()
+	message := func(id, agent string) obj {
+		return obj{"provider": "claude", "account": "a", "project": "p", "id": id, "ts": at, "input": 1, "output": 1,
+			"attribution": obj{"agent_id": agent, "flow_team_id": "tm_other"}}
+	}
+	ask := func(name string) (int64, int64, bool) {
+		t.Helper()
+		q := url.Values{"start": {"2026-12-27T00:00:00Z"}, "end": {"2026-12-28T00:00:00Z"}, "group_by": {"USAGE_GROUP_BY_AGENT_ID"}}
+		code, body := h.report(t, domain.Principal{Type: domain.PrincipalMTLS, Name: name}, q)
+		var answer allotv1.UsageReportResponse
+		if err := protojson.Unmarshal(body, &answer); err != nil || code != 200 {
+			t.Fatalf("%d %v %s", code, err, body)
+		}
+		return answer.Totals.GetResponseCount(), answer.Totals.GetTurnCount(), answer.LastSuccessfulIngestAt != nil
+	}
+
+	// Another certificate, and a user who names the agent's machine, say that
+	// their usage is the agent's.
+	h.push(t, "other", obj{"messages": []obj{message("1", "agt_me")}})
+	event := change(native.Webhook, obj{"agent_id": "agt_me"})
+	h.turn(t, "other", event)
+	body, _ := json.Marshal(obj{"machine": "agt_me", "messages": []obj{message("2", "agt_me")}})
+	w := httptest.NewRecorder()
+	as := func(*http.Request) (domain.Principal, error) {
+		return domain.Principal{Type: domain.PrincipalUser, Name: "kim"}, nil
+	}
+	h.api.Server("", as).Handler.ServeHTTP(w, httptest.NewRequest("POST", "/v1/ingest", strings.NewReader(string(body))))
+	if w.Code != 200 {
+		t.Fatalf("a user's push: %d %s", w.Code, w.Body)
+	}
+	if got := h.rows(t, "SELECT count(*) FROM messages WHERE agent_id = 'agt_me'"); got[0] != "2" {
+		t.Fatalf("stored %v", got)
+	}
+	if got := h.rows(t, "SELECT count(*) FROM turns WHERE agent_id = 'agt_me'"); got[0] != "1" {
+		t.Fatalf("stored turns %v", got)
+	}
+	if responses, turns, ingested := ask("agt_me"); responses != 0 || turns != 0 || ingested {
+		t.Errorf("saw %d responses and %d turns of others, ingested: %v", responses, turns, ingested)
+	}
+
+	// Its own usage it sees, whatever agent that names.
+	h.push(t, "agt_me", obj{"messages": []obj{message("3", "agt_me"), message("4", "")}})
+	h.turn(t, "agt_me", event)
+	if responses, turns, ingested := ask("agt_me"); responses != 2 || turns != 1 || !ingested {
+		t.Errorf("saw %d responses and %d turns of its own, ingested: %v", responses, turns, ingested)
+	}
+	if responses, turns, _ := ask("other"); responses != 1 || turns != 1 {
+		t.Errorf("the other saw %d responses and %d turns", responses, turns)
 	}
 }
 

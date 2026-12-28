@@ -145,7 +145,7 @@ func ingestMessages(ctx context.Context, tx *sql.Tx, b domain.Batch, rev, at int
 	var again []*domain.Message
 	for i := range b.Messages {
 		m := &b.Messages[i]
-		res, err := insert.ExecContext(ctx, messageArgs(m, b.Machine, rev, at, kindOf(m))...)
+		res, err := insert.ExecContext(ctx, messageArgs(m, b.Machine, b.Proven, rev, at, kindOf(m))...)
 		if err != nil {
 			return 0, err
 		}

@@ -40,11 +40,13 @@ const (
 )
 
 // UsageScope is the usage that a caller may read: all of it, or the records
-// that name one of the teams or agents.
+// that name one of the teams or that came from Sender.
 type UsageScope struct {
-	All    bool
-	Teams  []HiveTeamID
-	Agents []string
+	All   bool
+	Teams []HiveTeamID
+	// Sender is the name in the certificate that records were sent with, or "".
+	// The agent that a record names is only its sender's word.
+	Sender string
 }
 
 // UsageQuery selects the records of a usage report. "" selects by nothing.

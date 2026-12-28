@@ -75,7 +75,7 @@ only access keys and super admins may do anything.
 | `readings:push` | plan readings in a push, besides `usage:push` |
 | `pools:read` | `GET /v1/pools` and each pool's metrics |
 | `usage:read` | `/v1/status`, `/v1/budget`, `/v1/select`, everyone's usage reports, and `pools:read` |
-| `reports:read` | `/v1/reports/usage`, but only of the caller's own Hive teams, and for an agent its own |
+| `reports:read` | `/v1/reports/usage`, but only of the caller's own Hive teams, and for an agent what it sent with its own certificate |
 | `policy:read` | reading and evaluating the policy |
 | `policy:operate` | routine changes to it, and `policy:read` |
 | `policy:admin` | any change to it, and rolling back |
@@ -105,7 +105,7 @@ A feed is a runtime's use of a provider. Its tokens are counted from one kind of
 
 | Feed | Tokens are counted from |
 |---|---|
-| `openai-chatgpt`, on any runtime | the responses that a scanner pushes to `/v1/ingest` |
+| `openai-chatgpt` and `agy`, on any runtime | the responses that a scanner pushes to `/v1/ingest` |
 | `adjutant-native` with any other provider | its turns |
 | everything else, `adjutant-acp` included | the responses |
 
@@ -132,7 +132,8 @@ curl -H "Authorization: Bearer $KEY" "http://127.0.0.1:17300/v1/reports/usage?st
   measured, except for cache writes of 0 on providers other than `claude`.
 - Reasoning is known only of [turns](#turns) that count. No sender reports costs so far, so `costs` is always empty.
 - Usage without a value for `group_by` is in the `unattributed` row. A caller with `reports:read` never sees usage that
-  names none of their teams, not even in the totals. The team is the one that Flow recorded when the run started.
+  names none of their teams, not even in the totals. The team is the one that Flow recorded when the run started. The
+  exception is what an agent itself sent: that goes by its certificate, never by the `agent_id` that a sender wrote.
 - While Hive's teams aren't known, such callers get `503` and not an empty report.
 - Usage is stale when nothing that the caller may read came in for 6 hours, or for the `hub.fresh_for_ms` of the
   database's settings.

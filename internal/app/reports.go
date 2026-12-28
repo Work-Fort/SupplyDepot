@@ -139,7 +139,7 @@ func (a *Access) reportScope(ctx context.Context, p domain.Principal) (domain.Us
 	}
 	scope := domain.UsageScope{Teams: teams.TeamsOf(p)}
 	if p.Type == domain.PrincipalMTLS {
-		scope.Agents = []string{p.Name}
+		scope.Sender = p.Name
 	}
 	return scope, nil
 }
