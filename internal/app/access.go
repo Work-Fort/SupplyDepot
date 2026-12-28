@@ -22,6 +22,7 @@ type Access struct {
 	keys     domain.KeyStore
 	policies domain.PolicyStore
 	grants   domain.GrantStore
+	codec    domain.PolicyCodec
 	teams    *Directory
 
 	mu     sync.Mutex
@@ -34,9 +35,10 @@ type policyInForce struct {
 	document *domain.PolicyDocument
 }
 
-// NewAccess returns an Access over the stores. teams is nil without a Hive.
-func NewAccess(keys domain.KeyStore, policies domain.PolicyStore, grants domain.GrantStore, teams *Directory) *Access {
-	return &Access{keys: keys, policies: policies, grants: grants, teams: teams}
+// NewAccess returns an Access over the stores, whose policies codec reads. teams
+// is nil without a Hive.
+func NewAccess(keys domain.KeyStore, policies domain.PolicyStore, grants domain.GrantStore, codec domain.PolicyCodec, teams *Directory) *Access {
+	return &Access{keys: keys, policies: policies, grants: grants, codec: codec, teams: teams}
 }
 
 // IsKey reports whether a bearer token has the form of an access key.
@@ -106,7 +108,7 @@ func (a *Access) inForce(ctx context.Context) (*policyInForce, error) {
 			return nil, fmt.Errorf("%w: policy revision %d is gone", ErrStore, head)
 		}
 	}
-	document, _, err := domain.ReadPolicy(revision.Text)
+	document, _, err := domain.ReadPolicy(a.codec, revision.Text)
 	if err != nil {
 		slog.Error("the policy in force can't be read and allows nothing", "revision", head)
 	}

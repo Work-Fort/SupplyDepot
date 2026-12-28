@@ -35,7 +35,8 @@ type PolicyRule struct {
 	Capabilities []string `json:"capabilities"`
 }
 
-func (r PolicyRule) equal(other PolicyRule) bool {
+// Equal reports whether two rules say the same, in the same order.
+func (r PolicyRule) Equal(other PolicyRule) bool {
 	return r.ID == other.ID && r.Description == other.Description &&
 		slices.Equal(r.Principals, other.Principals) && slices.Equal(r.Capabilities, other.Capabilities)
 }
@@ -48,7 +49,8 @@ type PolicyTest struct {
 	Deny      []string `json:"deny,omitempty"`
 }
 
-func (t PolicyTest) equal(other PolicyTest) bool {
+// Equal reports whether two assertions say the same, in the same order.
+func (t PolicyTest) Equal(other PolicyTest) bool {
 	return t.Name == other.Name && t.Principal == other.Principal &&
 		slices.Equal(t.Allow, other.Allow) && slices.Equal(t.Deny, other.Deny)
 }

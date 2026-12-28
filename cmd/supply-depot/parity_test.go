@@ -21,6 +21,7 @@ import (
 
 	"github.com/Work-Fort/SupplyDepot/internal/app"
 	"github.com/Work-Fort/SupplyDepot/internal/infra/httpapi"
+	"github.com/Work-Fort/SupplyDepot/internal/infra/policycodec"
 	"github.com/Work-Fort/SupplyDepot/internal/infra/sqlite"
 )
 
@@ -165,13 +166,13 @@ func newDepot(t *testing.T, settings map[string]string) *depot {
 
 func (h *depot) open(t *testing.T) {
 	t.Helper()
-	store, err := sqlite.Open(context.Background(), h.path)
+	store, err := openStore(context.Background(), h.path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.store, h.hub = store, app.NewHub(store, func() time.Time { return h.now })
 	health := app.NewHealth(store)
-	access := app.NewAccess(store, store, store, nil)
+	access := app.NewAccess(store, store, store, policycodec.Codec{}, nil)
 	api := &httpapi.API{Health: health, Metrics: httpapi.NewMetrics("test", health, nil, nil), Access: access,
 		Policies: app.NewPolicies(access), Hub: h.hub, Version: "test"}
 	h.access, h.api = access, api

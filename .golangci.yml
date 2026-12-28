@@ -9,16 +9,25 @@ linters:
     depguard:
       rules:
         # The hexagonal boundary: only cmd/ wires adapters together.
+        # TestNothingGoesAroundThePorts checks the same.
         domain:
+          list-mode: strict
           files: ["**/internal/domain/**"]
-          deny:
-            - pkg: github.com/Work-Fort/SupplyDepot
-              desc: the domain imports no other package of this module
-        core:
-          files: ["**/internal/app/**", "**/internal/config/**"]
+          allow:
+            - $gostd
+        app:
+          list-mode: strict
+          files: ["**/internal/app/**"]
+          allow:
+            - $gostd
+            - github.com/Work-Fort/SupplyDepot/internal/domain$
+        # Also keeps adapters from importing each other.
+        internal:
+          list-mode: lax
+          files: ["**/internal/**"]
           deny:
             - pkg: github.com/Work-Fort/SupplyDepot/internal/infra
-              desc: depend on a port in internal/domain instead
+              desc: depend on a port in internal/domain instead, and wire the adapter in cmd/
 
 issues:
   max-issues-per-linter: 0

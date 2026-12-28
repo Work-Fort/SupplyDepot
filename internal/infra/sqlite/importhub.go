@@ -107,7 +107,7 @@ func (s *Store) ImportHub(ctx context.Context, path string) (messages int64, err
 			return 0, fmt.Errorf("import settings: %w", err)
 		}
 	}
-	if err := adoptHubPolicy(ctx, tx); err != nil {
+	if err := s.adoptHubPolicy(ctx, tx); err != nil {
 		return 0, fmt.Errorf("import the policy: %w", err)
 	}
 	if err := importMemory(ctx, tx); err != nil {

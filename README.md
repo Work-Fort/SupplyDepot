@@ -165,10 +165,12 @@ of these fixtures, all from made-up usage. `SUPPLY_DEPOT_PARITY=DIR` runs the te
 
 `cmd/supply-depot/testdata/adjutant` has made-up turns, each as Adjutant's event and as allot's push.
 
-- `internal/domain`: types and ports; imports nothing else from here
-- `internal/app`: use cases, written against the ports
-- `internal/infra`: adapters (`sqlite`, `oidc`, `mtls`, `hive`, `httpapi`)
+- `internal/domain`: types and ports; imports only the standard library
+- `internal/app`: use cases, written against the ports; imports only the standard library and `internal/domain`
+- `internal/infra`: adapters (`sqlite`, `oidc`, `mtls`, `hive`, `httpapi`, `policycodec`), none of which imports another
 - `cmd/supply-depot`: wires them together
+
+`TestNothingGoesAroundThePorts` and `depguard` in `.golangci.yml` both hold the code, tests included, to this.
 
 Schema changes are new files in `internal/infra/sqlite/migrations`, applied at start.
 

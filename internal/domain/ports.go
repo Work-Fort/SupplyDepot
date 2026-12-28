@@ -51,6 +51,42 @@ type PolicyStore interface {
 	SavePolicy(ctx context.Context, base int64, r PolicyRevision) (*PolicyRevision, error)
 }
 
+// PolicyCodec reads and writes the syntax of policy documents. What a document
+// means, and whether it is allowed, is ReadPolicy's to say.
+type PolicyCodec interface {
+	// Parse reads a document. Its error is meant for the document's author.
+	Parse(text string) (PolicyNode, error)
+	// Update returns d's text with p for its groups, rules and tests.
+	// Everything else stays, and so do the comments in and above a group or
+	// rule that is the same, and those above one that has the same name or ID.
+	// p isn't checked; ReadPolicy does that with the text.
+	Update(d *PolicyDocument, p Policy) (string, error)
+	// Comments counts the comments in a document.
+	Comments(text string) int
+}
+
+// PolicyNode is a value in a parsed policy document.
+type PolicyNode interface {
+	// Offset is the byte of the text at which it starts.
+	Offset() int
+	// Text is the value of a string; ok is false for anything else.
+	Text() (s string, ok bool)
+	// Members are those of an object, in order and with any duplicates; ok is
+	// false for anything else.
+	Members() (list []PolicyMember, ok bool)
+	// Elements are those of a list; ok is false for anything else.
+	Elements() (list []PolicyNode, ok bool)
+	// Decode returns the value as encoding/json decodes it into an any.
+	Decode() (any, error)
+}
+
+// PolicyMember is a member of an object in a policy document.
+type PolicyMember struct {
+	Name     string
+	NameNode PolicyNode // where the name is
+	Value    PolicyNode
+}
+
 // DirectorySource asks Hive for its team directory.
 type DirectorySource interface {
 	// Fetch returns nil when the directory still has this etag.
