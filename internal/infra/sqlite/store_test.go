@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -96,7 +97,7 @@ func TestBootstrapAdminsAreImportedOnce(t *testing.T) {
 	node := domain.Principal{Type: domain.PrincipalMTLS, Name: "kim"}
 	check := func(p domain.Principal, want bool) {
 		t.Helper()
-		if got, err := s.HasRole(t.Context(), p, domain.RoleSuperAdmin); err != nil || got != want {
+		if got, err := s.RoleHolders(t.Context(), domain.RoleSuperAdmin); err != nil || slices.Contains(got, p) != want {
 			t.Errorf("%s: %v, %v; want %v", p, got, err, want)
 		}
 	}

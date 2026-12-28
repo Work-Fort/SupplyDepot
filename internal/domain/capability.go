@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package domain
+
+import (
+	"slices"
+	"strings"
+)
+
+// PolicyService is the first part of every capability's name. It is that of
+// workfort.allot.v1, the contract this service answers.
+const PolicyService = "allot"
+
+// Capability is something that a caller may do, by its full name.
+type Capability string
+
+// The capabilities. Readings set every pool's headroom, so pushing them needs
+// more trust than pushing usage.
+const (
+	CapPush         Capability = "allot:usage:push"
+	CapPushReadings Capability = "allot:readings:push"
+	CapPools        Capability = "allot:pools:read"
+	CapRead         Capability = "allot:usage:read"
+	CapPolicyRead   Capability = "allot:policy:read"
+	// CapPolicyOperate is the delegated admin's: routine changes only.
+	CapPolicyOperate Capability = "allot:policy:operate"
+	CapPolicyAdmin   Capability = "allot:policy:admin"
+)
+
+// CapabilityInfo describes a capability to whoever edits the policy.
+type CapabilityInfo struct {
+	Name        Capability
+	Aliases     []string // older names, still accepted in rules
+	Label       string
+	Description string
+	Category    string
+	// Privileged ones are only a policy admin's to hand out.
+	Privileged bool
+	// Implies are what its holders may do besides.
+	Implies []Capability
+}
+
+// Capabilities lists every capability that the service checks.
+func Capabilities() []CapabilityInfo { return slices.Clone(capabilities) }
+
+var capabilities = []CapabilityInfo{
+	{Name: CapPush, Aliases: []string{"usage:push"}, Label: "Push usage", Category: "Usage",
+		Description: "Send a machine's responses and limits. A certificate pushes only as its own machine."},
+	{Name: CapPushReadings, Aliases: []string{"readings:push"}, Label: "Push plan readings", Category: "Usage",
+		Description: "Send the percentages that providers report. They set every account's headroom, and so where work goes."},
+	{Name: CapPools, Aliases: []string{"pools:read"}, Label: "See the pools", Category: "Usage",
+		Description: "See how much is left in each account."},
+	{Name: CapRead, Aliases: []string{"usage:read"}, Label: "Read usage and budgets", Category: "Usage", Implies: []Capability{CapPools},
+		Description: "Read usage reports, ask for budgets and select accounts. Includes seeing the pools."},
+	{Name: CapPolicyRead, Aliases: []string{"policy:read"}, Label: "Read the policy", Category: "Policy", Privileged: true,
+		Description: "See who may do what, and every earlier version of it."},
+	{Name: CapPolicyOperate, Aliases: []string{"policy:operate"}, Label: "Make routine policy changes", Category: "Policy",
+		Privileged: true, Implies: []Capability{CapPolicyRead},
+		Description: "Change rules and groups that touch no admin and no privileged permission."},
+	{Name: CapPolicyAdmin, Aliases: []string{"policy:admin"}, Label: "Administer the policy", Category: "Policy",
+		Privileged: true, Implies: []Capability{CapPolicyOperate, CapPolicyRead},
+		Description: "Change anything in the policy, admins included, and roll it back."},
+}
+
+// FindCapability finds a capability by its name or an alias.
+func FindCapability(name string) (info CapabilityInfo, ok bool) {
+	i := slices.IndexFunc(capabilities, func(c CapabilityInfo) bool {
+		return string(c.Name) == name || slices.Contains(c.Aliases, name)
+	})
+	if i < 0 {
+		return CapabilityInfo{}, false
+	}
+	return capabilities[i], true
+}
+
+// named reports whether a grant, as a rule writes it, names c: by its name, an
+// alias or a wildcard. A wildcard resource never names a privileged one.
+func (c *CapabilityInfo) named(grant string) bool {
+	if grant == "*" || grant == string(c.Name) || slices.Contains(c.Aliases, grant) {
+		return true
+	}
+	want, got := strings.Split(string(c.Name), ":"), strings.Split(grant, ":")
+	return len(got) == 3 && got[2] == want[2] && (got[0] == "*" || got[0] == want[0]) &&
+		(got[1] == want[1] || (got[1] == "*" && !c.Privileged))
+}
+
+// gives reports whether a grant, as a rule writes it, lets its holder do c.
+func gives(grant string, c Capability) bool {
+	return slices.ContainsFunc(capabilities, func(info CapabilityInfo) bool {
+		return (info.Name == c || slices.Contains(info.Implies, c)) && info.named(grant)
+	})
+}
+
+// privileged reports whether a grant gives anything that only a policy admin
+// may hand out.
+func privileged(grant string) bool {
+	return slices.ContainsFunc(capabilities, func(info CapabilityInfo) bool { return info.Privileged && info.named(grant) })
+}

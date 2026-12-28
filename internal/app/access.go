@@ -7,7 +7,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/Work-Fort/SupplyDepot/internal/domain"
 )
@@ -17,14 +19,24 @@ const keyPrefix = "alk_"
 
 // Access decides what a caller may do.
 type Access struct {
-	keys   domain.KeyStore
-	usage  domain.UsageStore
-	grants domain.GrantStore
+	keys     domain.KeyStore
+	policies domain.PolicyStore
+	grants   domain.GrantStore
+	teams    *Directory
+
+	mu     sync.Mutex
+	cached *policyInForce
 }
 
-// NewAccess returns an Access over the stores.
-func NewAccess(keys domain.KeyStore, usage domain.UsageStore, grants domain.GrantStore) *Access {
-	return &Access{keys, usage, grants}
+// policyInForce is a revision, read. Its document is nil when it has errors.
+type policyInForce struct {
+	revision *domain.PolicyRevision
+	document *domain.PolicyDocument
+}
+
+// NewAccess returns an Access over the stores. teams is nil without a Hive.
+func NewAccess(keys domain.KeyStore, policies domain.PolicyStore, grants domain.GrantStore, teams *Directory) *Access {
+	return &Access{keys: keys, policies: policies, grants: grants, teams: teams}
 }
 
 // IsKey reports whether a bearer token has the form of an access key.
@@ -44,36 +56,84 @@ func (a *Access) Key(ctx context.Context, key string) (domain.Principal, error) 
 }
 
 // Refused returns those of wanted that p may not use, all by one reading of
-// the policy. A key may use any, and so may a super admin. A certificate may
-// use what the policy says, which is read each time, so that a new one counts
-// at once; one that can't be read allows nothing.
+// the policy, which is the one in force now. An access key may use every
+// capability that isn't privileged, as in allot-hub.
 func (a *Access) Refused(ctx context.Context, p domain.Principal, wanted ...domain.Capability) ([]domain.Capability, error) {
-	if p.Type == domain.PrincipalKey {
-		return nil, nil
-	}
-	admin, err := a.grants.HasRole(ctx, p, domain.RoleSuperAdmin)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrStore, err)
-	}
-	if admin {
-		return nil, nil
-	}
-	if p.Type != domain.PrincipalMTLS {
-		return wanted, nil
-	}
-	settings, err := a.usage.Settings(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrStore, err)
-	}
-	policy, err := domain.ParsePolicy(settings[domain.SettingPolicy])
-	if err != nil {
-		return wanted, nil //nolint:nilerr // whoever may write the policy sees why; callers are only refused
-	}
 	var refused []domain.Capability
+	if p.Type == domain.PrincipalKey {
+		for _, c := range wanted {
+			if info, ok := domain.FindCapability(string(c)); !ok || info.Privileged {
+				refused = append(refused, c)
+			}
+		}
+		return refused, nil
+	}
+	policy, err := a.inForce(ctx)
+	if err != nil {
+		return nil, err
+	}
+	book, err := a.rulebook(ctx, policy.document)
+	if err != nil {
+		return nil, err
+	}
 	for _, c := range wanted {
-		if !policy.Allows(p.Name, c) {
+		if !book.Decide(p, c).Allowed {
 			refused = append(refused, c)
 		}
 	}
 	return refused, nil
+}
+
+// inForce reads the policy in force. Revisions never change, so only a new one
+// is read again.
+func (a *Access) inForce(ctx context.Context) (*policyInForce, error) {
+	head, err := a.policies.PolicyHead(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrStore, err)
+	}
+	a.mu.Lock()
+	cached := a.cached
+	a.mu.Unlock()
+	if cached != nil && cached.revision.Revision == head {
+		return cached, nil
+	}
+	revision := &domain.PolicyRevision{Text: domain.EmptyPolicy}
+	if head != 0 {
+		if revision, err = a.policies.PolicyRevision(ctx, head); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrStore, err)
+		}
+		if revision == nil {
+			return nil, fmt.Errorf("%w: policy revision %d is gone", ErrStore, head)
+		}
+	}
+	document, _, err := domain.ReadPolicy(revision.Text)
+	if err != nil {
+		slog.Error("the policy in force can't be read and allows nothing", "revision", head)
+	}
+	policy := &policyInForce{revision, document}
+	a.mu.Lock()
+	a.cached = policy
+	a.mu.Unlock()
+	return policy, nil
+}
+
+// rulebook compiles a document, or one that allows nothing when it is nil.
+func (a *Access) rulebook(ctx context.Context, d *domain.PolicyDocument) (*domain.Rulebook, error) {
+	supers, err := a.superAdmins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var policy domain.Policy
+	if d != nil {
+		policy = d.Policy
+	}
+	return domain.NewRulebook(policy, supers, a.teams.Current()), nil
+}
+
+func (a *Access) superAdmins(ctx context.Context) ([]domain.Principal, error) {
+	supers, err := a.grants.RoleHolders(ctx, domain.RoleSuperAdmin)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrStore, err)
+	}
+	return supers, nil
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Work-Fort/SupplyDepot/internal/config"
+	"github.com/Work-Fort/SupplyDepot/internal/domain"
 )
 
 // ask sends body, any JSON, and wants a status. It returns the answer.
@@ -186,7 +187,8 @@ func TestCertificatePolicy(t *testing.T) {
 	}
 	policy := func(text string) {
 		t.Helper()
-		execIn(t, cfg.DB, "INSERT OR REPLACE INTO settings (key, value) VALUES ('hub.policy', ?)", text)
+		execIn(t, cfg.DB, `INSERT INTO policy_revisions (sha256, document, created_by, note, created_at)
+			VALUES ('', ?, 'test', '', 0)`, text)
 	}
 
 	expect("no policy", 403, "POST", "/v1/ingest", usage)
@@ -219,7 +221,8 @@ func TestImportHub(t *testing.T) {
 	execIn(t, hub, `INSERT INTO readings (provider, machine, ts, source, window, percent, resets_at, account)
 		VALUES ('claude', 'node-a', ?1 - 3000, 'line', 'weekly', 40, ?1 + 86400000, 'kim'), ('claude', 'node-a', ?1 - 3000, 'line', 'fable', 4, NULL, 'kim')`, now)
 	execIn(t, hub, `INSERT INTO hub_keys VALUES ('kept', ?, 0, NULL), ('gone', 'x', 0, 1)`, testKeyHash)
-	execIn(t, hub, `INSERT INTO settings VALUES ('budgets', '{"projects":{"atlas":{"weekly":10}}}');
+	execIn(t, hub, `INSERT INTO settings VALUES ('hub.policy', '{"allot": [{"principals": ["node-a"], "capabilities": ["*"]}]}');
+		INSERT INTO settings VALUES ('budgets', '{"projects":{"atlas":{"weekly":10}}}');
 		INSERT INTO machines VALUES ('node-a', 1000);
 		INSERT INTO meta VALUES ('fit.claude.kim.weekly', '{"window":"weekly","perUnit":{"other":0.01},"intervals":4,"outliers":1,"rmse":0.25,"calibrated":true}');
 		INSERT INTO shares VALUES ('claude', 'kim', 'weekly', 'atlas', 17.5);
@@ -242,6 +245,11 @@ func TestImportHub(t *testing.T) {
 		t.Error("imported twice")
 	}
 	h.restart(t)
+	for c, want := range map[domain.Capability]int{domain.CapPushReadings: 0, domain.CapRead: 0, domain.CapPolicyRead: 1, domain.CapPolicyAdmin: 1} {
+		if refused, err := h.access.Refused(t.Context(), domain.Principal{Type: domain.PrincipalMTLS, Name: "node-a"}, c); err != nil || len(refused) != want {
+			t.Errorf("by the hub's policy: %v refused, %v", refused, err)
+		}
+	}
 	status := h.ask(t, 200, "GET", "/v1/status?provider=claude&account=kim", nil)
 	project := status["projects"].([]any)[0].(obj)
 	if project["path"] != "atlas" || project["allTime"].(obj)["total"] != 110.0 || project["weekly"].(obj)["percent"] != 17.5 {

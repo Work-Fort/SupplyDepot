@@ -16,6 +16,7 @@ import (
 	"github.com/Work-Fort/SupplyDepot/internal/app"
 	"github.com/Work-Fort/SupplyDepot/internal/config"
 	"github.com/Work-Fort/SupplyDepot/internal/domain"
+	"github.com/Work-Fort/SupplyDepot/internal/infra/hive"
 	"github.com/Work-Fort/SupplyDepot/internal/infra/httpapi"
 	"github.com/Work-Fort/SupplyDepot/internal/infra/mtls"
 	"github.com/Work-Fort/SupplyDepot/internal/infra/oidc"
@@ -74,15 +75,29 @@ func runDaemon(ctx context.Context, cfg *config.Config) (err error) {
 		return fmt.Errorf("read the recent usage: %w", err)
 	}
 	background.Go(func() { hub.Run(ctx) })
-	access := app.NewAccess(store, store, store)
+
+	var teams *app.Directory
+	var directoryChecked func() time.Time
+	if cfg.Hive.URL != "" {
+		client, err := hive.New(hive.Config{URL: cfg.Hive.URL, CACertFile: cfg.Hive.CACertFile,
+			CertFile: cfg.Hive.CertFile, KeyFile: cfg.Hive.KeyFile})
+		if err != nil {
+			return err
+		}
+		teams = app.NewDirectory(ctx, client, store, time.Now)
+		background.Go(func() { teams.Run(ctx) })
+		directoryChecked = teams.Checked
+	}
+	access := app.NewAccess(store, store, store, teams)
 
 	health := app.NewHealth(store)
 	api := &httpapi.API{
-		Health:  health,
-		Metrics: httpapi.NewMetrics(Version, health, keysRefreshed),
-		Hub:     hub,
-		Access:  access,
-		Version: Version,
+		Health:   health,
+		Metrics:  httpapi.NewMetrics(Version, health, keysRefreshed, directoryChecked),
+		Hub:      hub,
+		Access:   access,
+		Policies: app.NewPolicies(access),
+		Version:  Version,
 	}
 	servers := []*http.Server{api.Server(cfg.Addr, httpapi.Bearer(tokens, access))}
 	if cfg.MTLS.Addr != "" {

@@ -18,7 +18,7 @@ import (
 // hubRoutes adds the routes that allot-hub's callers use.
 func (a *API) hubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/ingest", a.may(a.ingest, domain.CapPush))
-	mux.HandleFunc("GET /v1/pools", a.may(a.pools, domain.CapRead))
+	mux.HandleFunc("GET /v1/pools", a.may(a.pools, domain.CapPools))
 	mux.HandleFunc("GET /v1/status", a.may(a.status, domain.CapRead))
 	mux.HandleFunc("GET /v1/budget", a.may(a.budget, domain.CapRead))
 	mux.HandleFunc("POST /v1/select", a.may(a.selectAccount, domain.CapRead))
@@ -51,12 +51,8 @@ func (a *API) allowed(w http.ResponseWriter, r *http.Request, wanted ...domain.C
 	switch {
 	case err != nil:
 		fail(w, err)
-	case len(refused) == 0 || (p.Type == domain.PrincipalUser && r.URL.Path == "/v1/pools"):
-		return true // whoever is signed in may see the pools
-	case p.Type == domain.PrincipalUser:
-		// As allot-hub answers: a token is no way to sign in to the other routes.
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		writeError(w, http.StatusUnauthorized, "A valid key is needed: Authorization: Bearer alk_…")
+	case len(refused) == 0:
+		return true
 	case len(refused) == 1 && refused[0] == domain.CapPushReadings:
 		writeError(w, http.StatusForbidden, "The hub's policy doesn't let "+p.Name+" push plan readings")
 	default:

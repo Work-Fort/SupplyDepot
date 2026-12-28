@@ -43,6 +43,15 @@ type OIDC struct {
 	CACertFile string
 }
 
+// Hive configures where the team directory comes from. Without a URL no team is
+// known, and grants to teams apply to nobody.
+type Hive struct {
+	URL        string
+	CACertFile string
+	CertFile   string
+	KeyFile    string
+}
+
 // Config is the validated bootstrap configuration.
 type Config struct {
 	Addr            string
@@ -50,6 +59,7 @@ type Config struct {
 	LogLevel        string
 	MTLS            MTLS
 	OIDC            OIDC
+	Hive            Hive
 	BootstrapAdmins []domain.Principal
 }
 
@@ -70,6 +80,10 @@ func AddFlags(flags *pflag.FlagSet) {
 	flags.String("oidc-jwks-url", "", "URL of the issuer's keys (default: found by OIDC discovery)")
 	flags.StringSlice("oidc-audiences", nil, "accepted aud claims; needed with --oidc-issuer")
 	flags.String("oidc-ca-cert", "", "more authorities to trust for the issuer's HTTPS (PEM)")
+	flags.String("hive-url", "", "base URL of Hive, for its team directory; empty turns it off")
+	flags.String("hive-ca-cert", "", "more authorities to trust for Hive's HTTPS (PEM)")
+	flags.String("hive-client-cert", "", "client certificate to sign in to Hive with (PEM)")
+	flags.String("hive-client-key", "", "key of --hive-client-cert (PEM)")
 	flags.StringSlice("bootstrap-admin", nil, "first super admins, as user:<sub> or mtls:<name>; read once per database")
 }
 
@@ -120,6 +134,12 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 			Audiences:  list(v, "oidc-audiences"),
 			CACertFile: v.GetString("oidc-ca-cert"),
 		},
+		Hive: Hive{
+			URL:        v.GetString("hive-url"),
+			CACertFile: v.GetString("hive-ca-cert"),
+			CertFile:   v.GetString("hive-client-cert"),
+			KeyFile:    v.GetString("hive-client-key"),
+		},
 	}
 	for _, s := range list(v, "bootstrap-admin") {
 		p, err := domain.ParsePrincipal(s)
@@ -148,6 +168,18 @@ func (c *Config) validate() error {
 	}
 	if set != 0 && set != 5 {
 		return errors.New("mtls-addr, mtls-cert, mtls-key, mtls-client-ca and mtls-san-suffix must be set together")
+	}
+	h := c.Hive
+	if h.URL == "" && h != (Hive{}) {
+		return errors.New("the hive settings need hive-url")
+	}
+	if (h.CertFile == "") != (h.KeyFile == "") {
+		return errors.New("hive-client-cert and hive-client-key must be set together")
+	}
+	if h.URL != "" {
+		if err := CheckIssuerURL(h.URL); err != nil {
+			return fmt.Errorf("hive-url: %w", err)
+		}
 	}
 	o := c.OIDC
 	if o.Issuer == "" {

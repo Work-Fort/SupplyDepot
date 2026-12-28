@@ -2,7 +2,8 @@
 
 WorkFort Supply Depot is the Go backend for quota, usage and account selection. It replaces `allot-hub`.
 
-It answers `allot-hub`'s routes (`workfort.allot.v1`) as `allot-hub` 0.38 does, so its clients need no change.
+It answers `allot-hub`'s routes (`workfort.allot.v1`) as `allot-hub` 0.38 does, so its clients need no change. One thing
+differs: a signed-in user sees the pools only if the [policy](#policy) says so.
 
 ## Run it
 
@@ -26,6 +27,7 @@ The container image is `ghcr.io/work-fort/supply-depot`. It keeps its database i
 | `GET /v1/status?provider=&account=` | yes | an account's use by window and project, `allTime` totals included |
 | `GET /v1/budget?provider=&account=` | yes | whether work may start; also takes `project`, `priority` and `group` |
 | `POST /v1/select` | yes | candidate accounts, best first |
+| `/v1/policy/shared` | yes | the policy, as `workfort.policy.v1`: read, replace, validate, evaluate, revisions and rollback |
 | anything else under `/v1/` | yes | `401` without a valid sign-in, else `404` |
 
 Health, budgets and selections never read the whole history. Recent usage is kept in memory, and each question first
@@ -33,17 +35,60 @@ reads what was pushed since the last one. Only `/v1/status` adds up everything t
 
 A sign-in is one of these:
 
-- **An access key** (`--bind`, `--port`), sent as `Authorization: Bearer alk_…`. It may do everything.
+- **An access key** (`--bind`, `--port`), sent as `Authorization: Bearer alk_…`. It may do everything
+  but read or change the policy.
 
-- **A client certificate** (`--mtls-addr`), which may do what the policy says: `usage:push`, `usage:read`,
-  `readings:push` or `*`. Without a policy that is nothing. It must chain to `--mtls-client-ca` and have the DNS name
+- **A client certificate** (`--mtls-addr`), which may do what the policy says. It must chain to `--mtls-client-ca` and have the DNS name
   `<name>.<mtls-san-suffix>`; the caller is then `mtls:<name>`. The common name is not used. This listener needs a
   certificate for every request, health included. Renewed certificate files are picked up without a restart.
 - **An OIDC access token** (`--bind`, `--port`), sent as `Authorization: Bearer <JWT>` and signed with RS256 or ES256. The
-  caller is `user:<sub>`, who may read `/v1/pools` only. Keys are fetched in the background. While they are missing the answer is `503` with
+  caller is `user:<sub>`, who may do what the policy says. Keys are fetched in the background. While they are missing the answer is `503` with
   `Retry-After: 1`. This listener speaks plain HTTP, so put a TLS proxy in front of it.
 
 A super admin may do everything with either of the last two.
+
+## Policy
+
+Who may do what is kept in the database, as numbered revisions, and changes at once without a restart. Without a policy
+only access keys and super admins may do anything.
+
+```jsonc
+{
+  "groups": {"nodes": ["node-*"], "operators": ["ops-agent"]},
+  "allot": [
+    {"id": "push", "principals": ["group:nodes"], "capabilities": ["usage:push", "readings:push"]},
+    {"id": "pools", "principals": ["user:*", "team:moose"], "capabilities": ["pools:read"]},
+    {"id": "operate", "principals": ["group:operators"], "capabilities": ["policy:operate"]},
+  ],
+  // Must hold for a policy to be saved.
+  "tests": [{"principal": "node-1", "allow": ["usage:push"], "deny": ["policy:admin"]}],
+}
+```
+
+| Capability (`allot:` before it is optional) | Allows |
+|---|---|
+| `usage:push` | `POST /v1/ingest`; with a certificate only as its own machine |
+| `readings:push` | plan readings in a push, besides `usage:push` |
+| `pools:read` | `GET /v1/pools` and each pool's metrics |
+| `usage:read` | `/v1/status`, `/v1/budget`, `/v1/select`, and `pools:read` |
+| `policy:read` | reading and evaluating the policy |
+| `policy:operate` | routine changes to it, and `policy:read` |
+| `policy:admin` | any change to it, and rolling back |
+| `*` | all of these, `policy:admin` included |
+
+- A bare name is a certificate's, and so is `*`: every certificate. Users are `user:<sub>`, or `user:*` for all.
+- `team:<slug>` is a Hive team, agents and users. It applies while Hive confirmed its members within the last 15 minutes.
+- Holders of `policy:operate` can't touch privileged (`policy:*`) capabilities, a rule or group that applies to any
+  admin, a test, or other services' keys in the document. Those take `policy:admin` or a super admin.
+- Shared bundles are not supported and are refused.
+
+## Hive
+
+With `hive-url` set, the service asks Hive for its team directory every minute (`GET /v1/directory/teams`, by ETag) and
+keeps the last answer. It needs `team:read` there. Teams, projects and agents are matched by their IDs, never by name.
+
+A run belongs to the team, project and board that Flow recorded when it started. Flow's projects are not Hive's, so what
+Hive says of an agent is kept apart from that and never fills in for it.
 
 ## Moving from allot-hub
 
@@ -53,7 +98,11 @@ supply-depot import-hub hub.db --db /data/supply-depot.db
 ```
 
 This copies usage, access keys, budgets, the policy and the other settings of an `allot-hub` 0.38 database into an empty
-one. Do it while the service is stopped. It is also the only way to set keys, budgets and the policy so far.
+one. Do it while the service is stopped. It is also the only way to set keys and budgets so far.
+
+The hub's policy becomes the first revision. A `*` in it turns into the three capabilities that the hub had, so nobody
+gains the right to change the policy. The hub let every signed-in user see the pools; to keep that, give `user:*` the
+capability `pools:read`.
 
 ## Settings
 
@@ -72,6 +121,9 @@ environment variable (`--mtls-cert` is `SUPPLY_DEPOT_MTLS_CERT`) or a key in `co
 | `oidc-audiences` | | accepted `aud` values; needed with an issuer |
 | `oidc-jwks-url` | by discovery | where the issuer's keys are |
 | `oidc-ca-cert` | | more authorities for the issuer's HTTPS |
+| `hive-url` | off | base URL of Hive (`https://`, or `http://` on loopback) |
+| `hive-ca-cert` | | more authorities for Hive's HTTPS |
+| `hive-client-cert`, `hive-client-key` | | client certificate to sign in to Hive with; renewed files are picked up |
 | `bootstrap-admin` | | first super admins, as `user:<sub>` or `mtls:<name>` |
 | `log-level` | `info` | `debug`, `info`, `warn` or `error` |
 
@@ -88,7 +140,7 @@ of these fixtures, all from made-up usage. `SUPPLY_DEPOT_PARITY=DIR` runs the te
 
 - `internal/domain`: types and ports; imports nothing else from here
 - `internal/app`: use cases, written against the ports
-- `internal/infra`: adapters (`sqlite`, `oidc`, `mtls`, `httpapi`)
+- `internal/infra`: adapters (`sqlite`, `oidc`, `mtls`, `hive`, `httpapi`)
 - `cmd/supply-depot`: wires them together
 
 Schema changes are new files in `internal/infra/sqlite/migrations`, applied at start.
