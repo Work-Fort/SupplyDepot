@@ -1,15 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* Layout only: the look comes from @voidable/theme. */
+/* Only what the page patterns of @voidable/theme don't lay out. These rules are
+   in no cascade layer, so they win from the theme: leave its elements' spacing alone. */
 
-.depot,
-.depot-view {
-  display: flex;
-  flex-direction: column;
-  gap: var(--void-space-4, 1rem);
-  min-inline-size: 0;
-}
-
-.depot-head,
 .depot-nav,
 .depot-row {
   display: flex;
@@ -18,13 +10,8 @@
   gap: var(--void-space-2, 0.5rem);
 }
 
-.depot-head,
 .depot-nav {
   gap: var(--void-space-3, 0.75rem);
-}
-
-.depot-head h1 {
-  margin: 0;
 }
 
 .depot-nav a[aria-current='page'] {
@@ -37,12 +24,6 @@
   margin: 0;
   color: var(--void-color-text-muted);
   font-size: 0.875em;
-}
-
-.depot-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
-  gap: var(--void-space-4, 1rem);
 }
 
 .depot-stats {
@@ -60,6 +41,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* The gauge's table for screen readers is out of sight, but would widen the page. */
+  overflow-x: clip;
 }
 
 .depot-window {
@@ -71,6 +54,12 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--void-space-2, 0.5rem);
+}
+
+/* Names and IDs can be wider than a phone. */
+.depot void-card-title,
+.depot void-breadcrumbs-item {
+  overflow-wrap: anywhere;
 }
 
 /* The trail has IDs in it, whose case matters. */

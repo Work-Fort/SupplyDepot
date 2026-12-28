@@ -40,7 +40,7 @@ export function Usage(props: { client: Client; report: Report }) {
   const refresh = () => (answer().error ? reload() : setPages({ of: id(), now: Date.now(), tokens: [''] }));
 
   return (
-    <section aria-label="Usage reports" class="depot-view">
+    <void-section role="region" aria-label="Usage reports">
       <Connection answer={answer()} reload={refresh} />
       <div class="depot-row">
         <void-select aria-label="Time">
@@ -120,7 +120,7 @@ export function Usage(props: { client: Client; report: Report }) {
           </>
         )}
       </Show>
-    </section>
+    </void-section>
   );
 }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import css from '../src/app.css?raw';
 import { manifest, mount, unmount } from '../src/index';
 
 const NOW = Date.parse('2026-12-27T12:00:00Z');
@@ -81,6 +82,35 @@ describe('the module', () => {
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect(fetched).toHaveBeenCalledTimes(1);
     expect(el.textContent).toBe('');
+  });
+});
+
+// jsdom has no layout, so this holds on to what the layout rests on.
+describe('the page', () => {
+  /** What app.css declares for exactly this selector, in and out of media queries. */
+  const rules = (selector: string) =>
+    [...css.replace(/\/\*.*?\*\//gs, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.trim() === selector).map((m) => m[2]!.trim());
+
+  it.each([
+    ['Pools', '/forts/home/quotas', () => pools(pool('a'))],
+    ['Usage reports', '/forts/home/quotas/usage', () => report()],
+  ])("has all of %s in the theme's page container", async (view, route, answer) => {
+    await open(route, answer);
+    expect([...el.children].map((c) => c.localName)).toEqual(['void-page']);
+    const page = el.querySelector('void-page.depot')!;
+    expect([...page.children].map((c) => c.getAttribute('aria-label') ?? c.localName)).toEqual(['void-page-head', view]);
+  });
+
+  it('leaves the spacing of the page to the theme', () => {
+    // Rules of ours are in no cascade layer, so any of these would win from the theme's.
+    expect(css).not.toMatch(/(padding|max-(width|inline-size))[a-z-]*:/);
+    expect(css).not.toMatch(/void-(page|page-head|section|card-grid)\b[^{}]*\{/);
+    expect(rules('.depot')).toEqual([]);
+  });
+
+  it('is not widened by hidden tables or long IDs', () => {
+    expect(rules('.depot-gauge').join()).toContain('overflow-x: clip');
+    expect(rules('.depot void-card-title,\n.depot void-breadcrumbs-item').join()).toContain('overflow-wrap: anywhere');
   });
 });
 

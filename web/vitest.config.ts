@@ -4,5 +4,6 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [solid()],
-  test: { environment: 'jsdom', include: ['test/**/*.test.{ts,tsx}'] },
+  // Without `css`, the tests would get app.css empty.
+  test: { environment: 'jsdom', include: ['test/**/*.test.{ts,tsx}'], css: true },
 });
