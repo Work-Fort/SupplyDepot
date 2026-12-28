@@ -160,7 +160,8 @@ func TestCertificatePolicy(t *testing.T) {
 	write(t, files.CertFile, cert)
 	write(t, files.KeyFile, key)
 	write(t, files.ClientCAFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.cert.Raw}))
-	cfg := &config.Config{Addr: freeAddr(t), DB: filepath.Join(dir, "x.db"), LogLevel: "error", MTLS: files}
+	secret := []byte("webhook key")
+	cfg := &config.Config{Addr: freeAddr(t), DB: filepath.Join(dir, "x.db"), LogLevel: "error", MTLS: files, WebhookKeys: [][]byte{secret}}
 	start(t, cfg)
 	cert, key = ca.issue(t, 2, x509.ExtKeyUsageClientAuth, "node-7.agents.example")
 	agent := ca.client(t, cert, key)
@@ -169,11 +170,16 @@ func TestCertificatePolicy(t *testing.T) {
 	named := `{"machine":"node-8","messages":[]}`
 	readings := `{"messages":[{"provider":"claude","account":"kim","id":"2","ts":1,"project":"p"}],
 		"readings":[{"provider":"claude","account":"kim","ts":1,"source":"line","window":"weekly","percent":1}]}`
+	turn := `{"type":"turn.finished","timestamp":"2026-12-27T23:00:06Z","data":{"runtime":"adjutant-acp","provider":"anthropic","account":"kim"}}`
 	expect := func(when string, want int, method, path, body string) {
 		t.Helper()
 		req, err := http.NewRequest(method, "https://"+files.Addr+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if path == webhooks {
+			req.Header = eventHeader("event-1")
+			req.Header.Set("webhook-signature", sign(secret, req.Header, body))
 		}
 		res, err := agent.Do(req)
 		if err != nil {
@@ -193,8 +199,10 @@ func TestCertificatePolicy(t *testing.T) {
 
 	expect("no policy", 403, "POST", "/v1/ingest", usage)
 	expect("no policy", 403, "GET", "/v1/pools", "")
+	expect("no policy", 403, "POST", webhooks, turn)
 	policy(`{"allot": [{"principals": ["group:nodes"], "capabilities": ["usage:push"],}], "groups": {"nodes": ["node-*"]}} // all`)
 	expect("push only", 200, "POST", "/v1/ingest", usage)
+	expect("push only", 200, "POST", webhooks, turn)
 	expect("push only", 403, "POST", "/v1/ingest", named)
 	expect("push only", 403, "POST", "/v1/ingest", readings)
 	expect("push only", 403, "GET", "/v1/budget?provider=claude&account=kim", "")

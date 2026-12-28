@@ -1,0 +1,80 @@
+{
+  "webhook": {
+    "type": "turn.finished",
+    "timestamp": "2026-12-27T23:10:10Z",
+    "data": {
+      "meta": {
+        "source": "adjutant",
+        "subject": "example-agent",
+        "metadata": {
+          "event_id": "msg_ev_acp_01"
+        }
+      },
+      "agent_id": "agt_worker_03",
+      "agent_name": "example-agent",
+      "runtime": "adjutant-acp",
+      "harness": "claude-agent-acp",
+      "harness_version": "0.26.0",
+      "provider": "anthropic",
+      "account": "claude-sub-a",
+      "model": "claude-opus-4-6",
+      "session_id": "acp_sess_03",
+      "turn_id": "msg_ev_acp_01",
+      "status": "ok",
+      "started_at": "2026-12-27T23:10:00Z",
+      "finished_at": "2026-12-27T23:10:10Z",
+      "duration": "10s",
+      "labels": {
+        "agent": "example-agent",
+        "project": "workspace",
+        "work_item": "wi_sample03",
+        "flow_instance": "ins_sample",
+        "flow_worker_run": "run_03",
+        "flow_team_id": "tm_sample",
+        "flow_project_id": "prj_sample"
+      },
+      "adjutant_version": "v0.119.0"
+    }
+  },
+  "ingest": {
+    "machine": "worker",
+    "messages": [
+      {
+        "provider": "claude",
+        "account": "claude-sub-a",
+        "project": "/workspace",
+        "model": "claude-opus-4-6",
+        "family": "opus",
+        "id": "resp_acp_a1",
+        "ts": 1798413302000,
+        "session": "a",
+        "input": 10,
+        "output": 1
+      },
+      {
+        "provider": "claude",
+        "account": "claude-sub-a",
+        "project": "/workspace",
+        "model": "claude-opus-4-6",
+        "family": "opus",
+        "id": "resp_acp_b1",
+        "ts": 1798413303000,
+        "session": "b",
+        "input": 20,
+        "output": 2
+      },
+      {
+        "provider": "claude",
+        "account": "claude-sub-a",
+        "project": "/workspace",
+        "model": "claude-opus-4-6",
+        "family": "opus",
+        "id": "resp_acp_old",
+        "ts": 1798408800000,
+        "session": "old",
+        "input": 30,
+        "output": 3
+      }
+    ]
+  }
+}

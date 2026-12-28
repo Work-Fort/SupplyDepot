@@ -78,6 +78,23 @@ func TestRefused(t *testing.T) {
 	}
 }
 
+func TestWebhookSecrets(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "secrets")
+	for text, want := range map[string]int{"whsec_bmV3\nb2xk\n": 2, "": 0, "whsec_\n": 0, "whsec_bmV3 whsec_not*base64": 0} {
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := load(t, "--db=/x.db", "--webhook-secret-file="+name)
+		if want == 0 {
+			if err == nil || strings.Contains(err.Error(), "base64 ") || strings.Contains(err.Error(), "not*") {
+				t.Errorf("%q: %v", text, err)
+			}
+		} else if err != nil || len(cfg.WebhookKeys) != want || string(cfg.WebhookKeys[0]) != "new" {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
 func TestLoopbackIssuerMayUseHTTP(t *testing.T) {
 	for _, u := range []string{"http://localhost:1", "http://127.0.0.1:1", "http://[::1]:1", "https://id.example"} {
 		if err := CheckIssuerURL(u); err != nil {

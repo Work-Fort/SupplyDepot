@@ -23,6 +23,7 @@ The container image is `ghcr.io/work-fort/supply-depot`. It keeps its database i
 | `GET /ui/health` | no | a `workfort.common.v1.ServiceManifest` for Pylon: `267` (up, no UI) or `503` |
 | `GET /metrics` | no | Prometheus metrics; each pool's series only for a caller who may read the pools |
 | `POST /v1/ingest` | yes | stores a machine's messages, readings and limits; there is no separate route for readings |
+| `POST /v1/webhooks/adjutant` | certificate | takes in Adjutant's `turn.finished` events; see [Turns](#turns) |
 | `GET /v1/pools` | yes | what is left in each account, and which to use |
 | `GET /v1/status?provider=&account=` | yes | an account's use by window and project, `allTime` totals included |
 | `GET /v1/budget?provider=&account=` | yes | whether work may start; also takes `project`, `priority` and `group` |
@@ -67,7 +68,7 @@ only access keys and super admins may do anything.
 
 | Capability (`allot:` before it is optional) | Allows |
 |---|---|
-| `usage:push` | `POST /v1/ingest`; with a certificate only as its own machine |
+| `usage:push` | `POST /v1/ingest` and `/v1/webhooks/adjutant`; with a certificate only as its own machine |
 | `readings:push` | plan readings in a push, besides `usage:push` |
 | `pools:read` | `GET /v1/pools` and each pool's metrics |
 | `usage:read` | `/v1/status`, `/v1/budget`, `/v1/select`, and `pools:read` |
@@ -89,6 +90,29 @@ keeps the last answer. It needs `team:read` there. Teams, projects and agents ar
 
 A run belongs to the team, project and board that Flow recorded when it started. Flow's projects are not Hive's, so what
 Hive says of an agent is kept apart from that and never fills in for it.
+
+## Turns
+
+Set Adjutant's `ADJUTANT_WEBHOOK_URLS` to `/v1/webhooks/adjutant` on the client-certificate listener. The certificate names
+the source. With `webhook-secret-file` set, events must also have a valid `webhook-signature`. An event counts once per
+source and `webhook-id`; other event types are answered with `200` and ignored.
+
+A feed is a runtime's use of a provider. Its tokens are counted from one kind of record, whatever comes first:
+
+| Feed | Tokens are counted from |
+|---|---|
+| `openai-chatgpt`, on any runtime | the responses that a scanner pushes to `/v1/ingest` |
+| `adjutant-native` with any other provider | its turns |
+| everything else, `adjutant-acp` included | the responses |
+
+- The other kind of record is kept, but adds no tokens. A turn without token counts is unknown usage, not 0.
+- `anthropic` in an event or a push is stored as `claude`, so that turns and responses of an account stay together.
+- Responses, limits and turns keep the agent, Flow run and turn that their sender recorded (`attribution` in a push). What
+  is missing stays unknown. A machine may add it later by sending the response again, unless what is known differs.
+
+A machine can report limits only of accounts that it is known to use: from a response it pushed, or, if it pushes with its
+certificate, from a turn of the last 24 hours. A limit that comes before either waits without any effect. It applies once
+proof comes, and is dropped when the limit ends, after 24 hours at the latest. Sending it again doesn't extend it.
 
 ## Moving from allot-hub
 
@@ -124,6 +148,7 @@ environment variable (`--mtls-cert` is `SUPPLY_DEPOT_MTLS_CERT`) or a key in `co
 | `hive-url` | off | base URL of Hive (`https://`, or `http://` on loopback) |
 | `hive-ca-cert` | | more authorities for Hive's HTTPS |
 | `hive-client-cert`, `hive-client-key` | | client certificate to sign in to Hive with; renewed files are picked up |
+| `webhook-secret-file` | off | file with the `whsec_…` secrets that webhooks must be signed with, one per line; read at start |
 | `bootstrap-admin` | | first super admins, as `user:<sub>` or `mtls:<name>` |
 | `log-level` | `info` | `debug`, `info`, `warn` or `error` |
 
@@ -137,6 +162,8 @@ has no effect.
 
 `TestParity` replays what a real `allot-hub` was asked and wants the same answers. `test/parity/record.py` records more
 of these fixtures, all from made-up usage. `SUPPLY_DEPOT_PARITY=DIR` runs the test on the ones in `DIR` instead.
+
+`cmd/supply-depot/testdata/adjutant` has made-up turns, each as Adjutant's event and as allot's push.
 
 - `internal/domain`: types and ports; imports nothing else from here
 - `internal/app`: use cases, written against the ports

@@ -1,0 +1,94 @@
+{
+  "webhook": {
+    "type": "turn.finished",
+    "timestamp": "2026-12-27T23:00:06Z",
+    "data": {
+      "meta": {
+        "source": "adjutant",
+        "subject": "example-agent",
+        "metadata": {
+          "event_id": "msg_ev_nat_01"
+        }
+      },
+      "agent_id": "agt_worker_01",
+      "agent_name": "example-agent",
+      "runtime": "adjutant-native",
+      "harness": "adjutant-native",
+      "provider": "openai-chatgpt",
+      "account": "chatgpt-sub-a",
+      "model": "gpt-5.3-codex",
+      "session_id": "sess_nat_01",
+      "turn_id": "msg_turn_nat_01",
+      "status": "ok",
+      "started_at": "2026-12-27T23:00:00Z",
+      "finished_at": "2026-12-27T23:00:06Z",
+      "duration": "6s",
+      "tokens": {
+        "input_tokens": 2700,
+        "output_tokens": 350,
+        "total_tokens": 3050,
+        "cached_input_tokens": 1800,
+        "reasoning_tokens": 100
+      },
+      "labels": {
+        "agent": "example-agent",
+        "project": "workspace",
+        "work_item": "wi_sample01",
+        "flow_instance": "ins_sample",
+        "flow_worker_run": "run_01",
+        "flow_team_id": "tm_sample",
+        "flow_project_id": "prj_sample"
+      },
+      "adjutant_version": "v0.119.0"
+    }
+  },
+  "ingest": {
+    "machine": "worker",
+    "messages": [
+      {
+        "provider": "openai-chatgpt",
+        "account": "chatgpt-sub-a",
+        "project": "/workspace",
+        "model": "gpt-5.3-codex",
+        "id": "resp_01a",
+        "ts": 1798412402000,
+        "session": "sess_nat_01",
+        "input": 400,
+        "cr": 800,
+        "output": 150,
+        "attribution": {
+          "agent_id": "agt_worker_01",
+          "runtime": "adjutant-native",
+          "flow_team_id": "tm_sample",
+          "flow_project_id": "prj_sample",
+          "flow_instance_id": "ins_sample",
+          "flow_work_item_id": "wi_sample01",
+          "flow_worker_run_id": "run_01",
+          "turn_id": "msg_turn_nat_01"
+        }
+      },
+      {
+        "provider": "openai-chatgpt",
+        "account": "chatgpt-sub-a",
+        "project": "/workspace",
+        "model": "gpt-5.3-codex",
+        "id": "resp_01b",
+        "ts": 1798412405000,
+        "session": "sess_nat_01",
+        "input": 500,
+        "cr": 1000,
+        "output": 200,
+        "attribution": {
+          "agent_id": "agt_worker_01",
+          "runtime": "adjutant-native",
+          "flow_team_id": "tm_sample",
+          "flow_project_id": "prj_sample",
+          "flow_instance_id": "ins_sample",
+          "flow_work_item_id": "wi_sample01",
+          "flow_worker_run_id": "run_01",
+          "turn_id": "msg_turn_nat_01"
+        }
+      }
+    ]
+  }
+}

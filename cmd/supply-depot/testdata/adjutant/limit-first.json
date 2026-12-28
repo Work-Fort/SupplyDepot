@@ -1,0 +1,64 @@
+{
+  "webhook": {
+    "type": "turn.finished",
+    "timestamp": "2026-12-27T23:05:02Z",
+    "data": {
+      "meta": {
+        "source": "adjutant",
+        "subject": "example-agent",
+        "metadata": {
+          "event_id": "msg_ev_nat_02"
+        }
+      },
+      "agent_id": "agt_worker_02",
+      "agent_name": "example-agent",
+      "runtime": "adjutant-native",
+      "harness": "adjutant-native",
+      "provider": "openai-chatgpt",
+      "account": "chatgpt-sub-a",
+      "model": "gpt-5.3-codex",
+      "session_id": "sess_nat_02",
+      "turn_id": "msg_turn_nat_02",
+      "status": "error",
+      "error": "provider_limit",
+      "started_at": "2026-12-27T23:05:00Z",
+      "finished_at": "2026-12-27T23:05:02Z",
+      "duration": "2s",
+      "labels": {
+        "agent": "example-agent",
+        "project": "workspace",
+        "work_item": "wi_sample02",
+        "flow_instance": "ins_sample",
+        "flow_worker_run": "run_02",
+        "flow_team_id": "tm_sample",
+        "flow_project_id": "prj_sample"
+      },
+      "adjutant_version": "v0.119.0"
+    }
+  },
+  "ingest": {
+    "machine": "worker",
+    "limits": [
+      {
+        "provider": "openai-chatgpt",
+        "account": "chatgpt-sub-a",
+        "ts": 1798412701000,
+        "retryAt": 1798412761000,
+        "resetsAt": 1798416301000,
+        "session": "sess_nat_02",
+        "model": "gpt-5.3-codex",
+        "code": "subscription_sharing_usage_limit_exceeded",
+        "attribution": {
+          "agent_id": "agt_worker_02",
+          "runtime": "adjutant-native",
+          "flow_team_id": "tm_sample",
+          "flow_project_id": "prj_sample",
+          "flow_instance_id": "ins_sample",
+          "flow_work_item_id": "wi_sample02",
+          "flow_worker_run_id": "run_02",
+          "turn_id": "msg_turn_nat_02"
+        }
+      }
+    ]
+  }
+}
