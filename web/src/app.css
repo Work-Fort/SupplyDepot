@@ -9,6 +9,17 @@
   min-inline-size: 0;
 }
 
+/* The gutters and the measure are void-page's; its block padding is for longer pages. */
+.depot {
+  padding-block: var(--void-space-4, 1rem);
+}
+
+@media (min-width: 40rem) {
+  .depot {
+    padding-block: var(--void-space-6, 1.5rem);
+  }
+}
+
 .depot-head,
 .depot-nav,
 .depot-row {
@@ -60,6 +71,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* The gauge's table for screen readers is out of sight, but would widen the page. */
+  overflow-x: clip;
 }
 
 .depot-window {
@@ -71,6 +84,12 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--void-space-2, 0.5rem);
+}
+
+/* Names and IDs can be wider than a phone. */
+.depot void-card-title,
+.depot void-breadcrumbs-item {
+  overflow-wrap: anywhere;
 }
 
 /* The trail has IDs in it, whose case matters. */

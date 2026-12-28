@@ -40,7 +40,7 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
   const inUsage = () => place().view === 'usage';
   return (
     <NavContext value={nav}>
-      <div class="depot">
+      <void-page width="wide" class="depot">
         <header class="depot-head">
           <h1>Quotas</h1>
           <nav aria-label="Quotas" class="depot-nav">
@@ -55,7 +55,7 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
         <Show when={inUsage()} fallback={<Pools client={props.client} />}>
           <Usage client={props.client} report={report()} />
         </Show>
-      </div>
+      </void-page>
     </NavContext>
   );
 }
