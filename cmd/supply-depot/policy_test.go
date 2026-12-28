@@ -123,6 +123,7 @@ func TestEveryRouteNeedsItsCapability(t *testing.T) {
 			"messages": []obj{with(plan, obj{"id": "1", "ts": 1, "project": "p"})}}, more)
 	}
 	readings := obj{"readings": []obj{with(plan, obj{"ts": 1, "source": "line", "window": "weekly", "percent": 1})}}
+	limits := obj{"limits": []obj{with(plan, obj{"ts": 1})}}
 	draft := obj{"draft": obj{"hujson": domain.EmptyPolicy}}
 	routes := []struct {
 		name, method, path string
@@ -131,6 +132,10 @@ func TestEveryRouteNeedsItsCapability(t *testing.T) {
 	}{
 		{"push", "POST", "/v1/ingest", func(who string) any { return push(who, nil) }, []domain.Capability{domain.CapPush}},
 		{"push readings", "POST", "/v1/ingest", func(who string) any { return push(who, readings) }, nil}, // needs two
+		{"push limits", "POST", "/v1/ingest", func(string) any { return limits }, []domain.Capability{domain.CapPush, domain.CapPushLimits}},
+		{"push nothing", "POST", "/v1/ingest", func(string) any { return obj{} }, []domain.Capability{domain.CapPush, domain.CapPushLimits}},
+		{"push usage and limits", "POST", "/v1/ingest", func(who string) any { return push(who, limits) }, []domain.Capability{domain.CapPush}},
+		{"push as another", "POST", "/v1/ingest", func(string) any { return with(limits, obj{"machine": "another"}) }, nil},
 		{"pools", "GET", "/v1/pools", nil, []domain.Capability{domain.CapPools, domain.CapRead}},
 		{"status", "GET", "/v1/status?provider=claude&account=kim", nil, []domain.Capability{domain.CapRead}},
 		{"budget", "GET", "/v1/budget?provider=claude&account=kim", nil, []domain.Capability{domain.CapRead}},
@@ -196,7 +201,7 @@ func TestPolicyContract(t *testing.T) {
 		!strings.Contains(manifest, `"capability_base_paths":{"workfort.policy.v1":"/v1/policy/shared"}`) {
 		t.Errorf("manifest: %s", manifest)
 	}
-	if a := f.want(200, root, "GET", shared+"/capabilities", nil); a["bundles_supported"] != false || a["service"] != "allot" || len(a["capabilities"].([]any)) != 8 {
+	if a := f.want(200, root, "GET", shared+"/capabilities", nil); !strings.Contains(fmt.Sprint(a), "allot:limits:push") || a["bundles_supported"] != false || a["service"] != "allot" || len(a["capabilities"].([]any)) != 9 {
 		t.Errorf("capabilities: %v", a)
 	}
 	if a := f.want(200, root, "GET", shared, nil); a["can_replace"] != true || a["snapshot"].(obj)["hujson"] != domain.EmptyPolicy {
@@ -261,13 +266,13 @@ func TestPolicyContract(t *testing.T) {
 
 	// Who may do what, teams included.
 	f.want(200, "elk", "POST", "/v1/ingest", obj{"messages": []obj{}})
-	f.want(200, "user:kim", "POST", "/v1/ingest", obj{"machine": "m", "messages": []obj{}})
+	f.want(200, "user:kim", "POST", "/v1/ingest", obj{"machine": "kim", "messages": []obj{}})
 	eval := func(q obj) obj { t.Helper(); return f.want(200, root, "POST", shared+"/eval", q) }
 	d := eval(obj{"principal": "elk", "permission": "usage:push"})["decisions"].([]any)[0].(obj)
 	if source := d["sources"].([]any)[0].(obj); d["allowed"] != true || source["matched_principal"] != "team:moose" || source["rule"] != "push" {
 		t.Errorf("eval: %v", d)
 	}
-	if all := eval(obj{"principal": "user:nobody"})["decisions"].([]any); len(all) != 8 || all[0].(obj)["denied_reason"] != "no_grant" {
+	if all := eval(obj{"principal": "user:nobody"})["decisions"].([]any); len(all) != 9 || all[0].(obj)["denied_reason"] != "no_grant" {
 		t.Errorf("everything somebody may do: %v", all)
 	}
 	var names []string

@@ -19,8 +19,11 @@ type Capability string
 const (
 	CapPush         Capability = "allot:usage:push"
 	CapPushReadings Capability = "allot:readings:push"
-	CapPools        Capability = "allot:pools:read"
-	CapRead         Capability = "allot:usage:read"
+	// CapPushLimits is for limits that are believed without proof that the
+	// sender uses the account, so it holds back any account.
+	CapPushLimits Capability = "allot:limits:push"
+	CapPools      Capability = "allot:pools:read"
+	CapRead       Capability = "allot:usage:read"
 	// CapReports is for one's own teams only; CapRead is for everyone's usage.
 	CapReports    Capability = "allot:reports:read"
 	CapPolicyRead Capability = "allot:policy:read"
@@ -50,6 +53,8 @@ var capabilities = []CapabilityInfo{
 		Description: "Send a machine's responses and limits. A certificate pushes only as its own machine."},
 	{Name: CapPushReadings, Aliases: []string{"readings:push"}, Label: "Push plan readings", Category: "Usage",
 		Description: "Send the percentages that providers report. They set every account's headroom, and so where work goes."},
+	{Name: CapPushLimits, Aliases: []string{"limits:push"}, Label: "Push trusted limits", Category: "Usage", Privileged: true,
+		Description: "Hold any account until a given time, without having used it. For orchestrators; it allows no usage or readings."},
 	{Name: CapPools, Aliases: []string{"pools:read"}, Label: "See the pools", Category: "Usage",
 		Description: "See how much is left in each account."},
 	{Name: CapRead, Aliases: []string{"usage:read"}, Label: "Read usage and budgets", Category: "Usage", Implies: []Capability{CapPools, CapReports},

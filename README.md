@@ -40,7 +40,7 @@ window that it is asked for. Both have connections of their own.
 A sign-in is one of these:
 
 - **An access key** (`--bind`, `--port`), sent as `Authorization: Bearer alk_…`. It may do everything
-  but read or change the policy.
+  but read or change the policy and push [trusted limits](#trusted-limits).
 
 - **A client certificate** (`--mtls-addr`), which may do what the policy says. It must chain to `--mtls-client-ca` and have the DNS name
   `<name>.<mtls-san-suffix>`; the caller is then `mtls:<name>`. The common name is not used. This listener needs a
@@ -71,8 +71,9 @@ only access keys and super admins may do anything.
 
 | Capability (`allot:` before it is optional) | Allows |
 |---|---|
-| `usage:push` | `POST /v1/ingest` and `/v1/webhooks/adjutant`; with a certificate only as its own machine |
+| `usage:push` | `POST /v1/ingest` and `/v1/webhooks/adjutant`; with a certificate or a user's token only as its own machine |
 | `readings:push` | plan readings in a push, besides `usage:push` |
+| `limits:push` | [trusted limits](#trusted-limits) in a push, and nothing else; doesn't need `usage:push` |
 | `pools:read` | `GET /v1/pools` and each pool's metrics |
 | `usage:read` | `/v1/status`, `/v1/budget`, `/v1/select`, everyone's usage reports, and `pools:read` |
 | `reports:read` | `/v1/reports/usage`, but only of the caller's own Hive teams, and for an agent what it sent with its own certificate |
@@ -83,8 +84,10 @@ only access keys and super admins may do anything.
 
 - A bare name is a certificate's, and so is `*`: every certificate. Users are `user:<sub>`, or `user:*` for all.
 - `team:<slug>` is a Hive team, agents and users. It applies while Hive confirmed its members within the last 15 minutes.
-- Holders of `policy:operate` can't touch privileged (`policy:*`) capabilities, a rule or group that applies to any
+- Holders of `policy:operate` can't touch privileged (`policy:*` and `limits:push`) capabilities, a rule or group that applies to any
   admin, a test, or other services' keys in the document. Those take `policy:admin` or a super admin.
+- A wildcard such as `allot:*:push` doesn't include privileged capabilities; only `*` does.
+- A push is refused as a whole, and nothing of it is stored, unless the caller may push every part of it.
 - Shared bundles are not supported and are refused.
 
 ## Hive
@@ -121,6 +124,18 @@ proof comes, and is dropped when the limit ends, after 24 hours at the latest. S
 While a limit applies, its account is held at every priority, whatever its readings say. It ends when the plan resets
 (`resetsAt`), else at `retryAt`, else 5 hours after it was hit. On `openai-chatgpt` a limit without `resetsAt` lasts 5 hours
 at least. A later response, or a later counted turn that ended `ok`, lifts it early; a later reading doesn't.
+
+### Trusted limits
+
+An orchestrator such as Flow learns that an account is at its limit without using it. With `allot:limits:push` it can
+report that in the `limits` of `POST /v1/ingest`, and the limit applies at once, without proof of use.
+
+- The capability is for limits only: a push that also has messages or readings needs their capabilities too, else it gets
+  `403`. Grant it by its name; only `policy:admin` can. `*` includes it, so the rules here apply to holders of `*` too.
+- `machine` is the caller's own name, and may be left out. Any other name gets `403`.
+- Each limit has to say when it ends: `resetsAt` if that is after `ts`, else `retryAt`. One without an end, or whose end
+  has passed, is counted as `refused`. There is no default of 5 hours, not even on `openai-chatgpt`.
+- Sending a limit again, with the same `ts`, `session`, `model` and `code`, is a duplicate. A later end doesn't extend it.
 
 ## Usage reports
 

@@ -285,6 +285,18 @@ func MeteredPools(in MeteredInput, aliases Aliases, now, freshFor int64, provide
 	return pools
 }
 
+// Deadline is when a limit ends as its sender said: when the plan resets, else
+// when to retry. It is 0 when neither is after the limit.
+func (l Limit) Deadline() int64 {
+	switch {
+	case l.ResetsAt > l.At:
+		return l.ResetsAt
+	case l.RetryAt > l.At:
+		return l.RetryAt
+	}
+	return 0
+}
+
 // End is when a limit ends by itself: when the plan resets if the provider
 // said so, else a short window after it was hit, or when to retry if later.
 func (l Limit) End() int64 {
@@ -297,8 +309,8 @@ func (l Limit) End() int64 {
 // meteredEnd is End for a plan that reports percentages. Its short window isn't
 // what every refusal is about, so a time to retry is taken at its word.
 func (l Limit) meteredEnd() int64 {
-	if l.ResetsAt <= l.At && l.RetryAt > l.At {
-		return l.RetryAt
+	if end := l.Deadline(); end != 0 {
+		return end
 	}
 	return l.End()
 }

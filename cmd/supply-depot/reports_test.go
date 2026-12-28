@@ -433,20 +433,14 @@ func TestReportOfOwnUsage(t *testing.T) {
 		return answer.Totals.GetResponseCount(), answer.Totals.GetTurnCount(), answer.LastSuccessfulIngestAt != nil
 	}
 
-	// Another certificate, and a user who names the agent's machine, say that
+	// Another certificate, and a user of the agent's name, say that
 	// their usage is the agent's.
 	h.push(t, "other", obj{"messages": []obj{message("1", "agt_me")}})
 	event := change(native.Webhook, obj{"agent_id": "agt_me"})
 	h.turn(t, "other", event)
-	body, _ := json.Marshal(obj{"machine": "agt_me", "messages": []obj{message("2", "agt_me")}})
-	w := httptest.NewRecorder()
-	as := func(*http.Request) (domain.Principal, error) {
-		return domain.Principal{Type: domain.PrincipalUser, Name: "kim"}, nil
-	}
-	h.api.Server("", as).Handler.ServeHTTP(w, httptest.NewRequest("POST", "/v1/ingest", strings.NewReader(string(body))))
-	if w.Code != 200 {
-		t.Fatalf("a user's push: %d %s", w.Code, w.Body)
-	}
+	mine := obj{"machine": "agt_me", "messages": []obj{message("2", "agt_me")}}
+	h.postAs(t, 403, domain.Principal{Type: domain.PrincipalUser, Name: "kim"}, "/v1/ingest", mine, nil)
+	h.postAs(t, 200, domain.Principal{Type: domain.PrincipalUser, Name: "agt_me"}, "/v1/ingest", mine, nil)
 	if got := h.rows(t, "SELECT count(*) FROM messages WHERE agent_id = 'agt_me'"); got[0] != "2" {
 		t.Fatalf("stored %v", got)
 	}

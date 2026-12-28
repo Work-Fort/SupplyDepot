@@ -40,6 +40,8 @@ func TestPolicy(t *testing.T) {
 			{"principals": ["boss"], "capabilities": ["*"]},
 			{"principals": ["all-reads"], "capabilities": ["*:*:read"]},
 			{"principals": ["team:moose"], "capabilities": ["readings:push"]},
+			{"principals": ["all-pushes"], "capabilities": ["allot:*:push"]},
+			{"principals": ["flow"], "capabilities": ["allot:limits:push"]},
 			{"principals": ["operator"], "capabilities": ["policy:operate"]},
 			{"principals": ["*"], "capabilities": ["allot:pools:read"]},
 		],
@@ -61,6 +63,9 @@ func TestPolicy(t *testing.T) {
 		// Reading usage includes the pools; a wildcard gives nothing privileged.
 		{cert("read//er"), domain.CapPools, true}, {cert("anyone"), domain.CapPools, true}, {cert("anyone"), domain.CapRead, false},
 		{cert("all-reads"), domain.CapRead, true}, {cert("all-reads"), domain.CapPolicyRead, false}, {cert("all-reads"), domain.CapPush, false},
+		{cert("all-pushes"), domain.CapPushReadings, true}, {cert("all-pushes"), domain.CapPushLimits, false}, {cert("boss"), domain.CapPushLimits, true},
+		{cert("flow"), domain.CapPushLimits, true}, {cert("flow"), domain.CapPush, false}, {cert("flow"), domain.CapPushReadings, false},
+		{cert("node-1"), domain.CapPushLimits, false}, {cert("operator"), domain.CapPushLimits, false},
 		{cert("operator"), domain.CapPolicyRead, true}, {cert("operator"), domain.CapPolicyAdmin, false},
 		{user("kim"), domain.CapPushReadings, true}, {cert("elk"), domain.CapPushReadings, true}, {cert("kim"), domain.CapPushReadings, false},
 	} {
@@ -83,10 +88,10 @@ func TestPolicy(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
-	if got := names(b.WhoMay(domain.CapPushReadings)); got != "boss elk user:kim user:root" {
+	if got := names(b.WhoMay(domain.CapPushReadings)); got != "all-pushes boss elk user:kim user:root" {
 		t.Errorf("who may push readings: %s", got)
 	}
-	if got := names(unknown.WhoMay(domain.CapPushReadings)); got != "boss team:moose" {
+	if got := names(unknown.WhoMay(domain.CapPushReadings)); got != "all-pushes boss team:moose" {
 		t.Errorf("who may, without teams: %s", got)
 	}
 	if got := b.Decide(cert("node-1"), domain.CapPush).Sources; len(got) != 1 || got[0] != (domain.GrantSource{Rule: "rules[0]", Matched: "group:nodes", Grant: "usage:push"}) {
@@ -221,6 +226,8 @@ func TestDelegatedChanges(t *testing.T) {
 		"a rule less":               {strings.Replace(base, `{"id": "push", "principals": ["group:nodes"], "capabilities": ["usage:push"]},`, "", 1), true},
 		"another test":              {strings.Replace(base, `"tests": [`, `"tests": [{"principal": "r", "allow": ["usage:read"]},`, 1), true},
 		"a privileged grant":        {rule(`{"principals": ["node-9"], "capabilities": ["allot:policy:read"]}`), false},
+		"trusted limits":            {rule(`{"principals": ["node-9"], "capabilities": ["limits:push"]}`), false},
+		"every push":                {rule(`{"principals": ["node-9"], "capabilities": ["allot:*:push"]}`), true},
 		"everything":                {rule(`{"principals": ["node-9"], "capabilities": ["*"]}`), false},
 		"admin of every service":    {rule(`{"principals": ["node-9"], "capabilities": ["*:policy:admin"]}`), false},
 		"a privileged grant less":   {strings.Replace(base, `{"id": "all", "principals": ["chief"], "capabilities": ["*"]},`, "", 1), false},
