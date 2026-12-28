@@ -82,15 +82,31 @@ func (h *Hub) Run(ctx context.Context) {
 // else by its turns. The latter takes a certificate, since anyone with an
 // access key can name any machine. A limit can come before either does; it then
 // waits for it.
+//
+// Trusted limits need no such proof, but have to say when they end, and that
+// must be still to come.
 func (h *Hub) Ingest(ctx context.Context, b domain.Batch) (domain.IngestCount, error) {
 	kept, refused := b.WellFormed()
 	count := domain.IngestCount{Refused: refused}
+	now := h.now().UnixMilli()
 	own := map[[2]string]bool{}
 	for _, m := range kept.Messages {
 		own[[2]string{m.Provider, m.Account}] = true
 	}
 	var limits []domain.Limit
 	for _, l := range kept.Limits {
+		if b.TrustedLimits {
+			end := l.Deadline()
+			if end <= now {
+				count.Refused++
+				continue
+			}
+			if l.Provider == domain.TokenProvider {
+				l.ResetsAt = end // else it would last 5 hours at least
+			}
+			limits = append(limits, l)
+			continue
+		}
 		key := [2]string{l.Provider, l.Account}
 		uses, known := own[key]
 		if !known {
@@ -110,7 +126,7 @@ func (h *Hub) Ingest(ctx context.Context, b domain.Batch) (domain.IngestCount, e
 		}
 	}
 	kept.Limits = limits
-	written, err := h.store.Ingest(ctx, kept, h.now().UnixMilli())
+	written, err := h.store.Ingest(ctx, kept, now)
 	if err != nil {
 		return count, fmt.Errorf("%w: %w", ErrStore, err)
 	}

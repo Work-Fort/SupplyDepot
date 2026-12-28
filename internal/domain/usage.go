@@ -96,7 +96,11 @@ type Limit struct {
 type Batch struct {
 	Machine string
 	// Proven says that a certificate named the machine, not only the push.
-	Proven   bool
+	Proven bool
+	// TrustedLimits says that the sender may report limits of accounts that it
+	// wasn't seen using.
+	TrustedLimits bool
+
 	Messages []Message
 	Readings []Reading
 	Limits   []Limit
@@ -131,7 +135,7 @@ func (l Limit) wellFormed() bool {
 // WellFormed returns the items of b that can be stored, under their canonical
 // providers, and how many can't.
 func (b Batch) WellFormed() (Batch, int) {
-	kept := Batch{Machine: b.Machine, Proven: b.Proven}
+	kept := Batch{Machine: b.Machine, Proven: b.Proven, TrustedLimits: b.TrustedLimits}
 	for _, m := range b.Messages {
 		if m.wellFormed() {
 			m.Provider = CanonicalProvider(m.Provider)

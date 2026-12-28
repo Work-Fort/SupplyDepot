@@ -4,11 +4,13 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/Work-Fort/SupplyDepot/internal/app"
@@ -17,7 +19,7 @@ import (
 
 // hubRoutes adds the routes that allot-hub's callers use.
 func (a *API) hubRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/ingest", a.may(a.ingest, domain.CapPush))
+	mux.HandleFunc("POST /v1/ingest", a.answer(a.ingest)) // what it takes depends on the push
 	mux.HandleFunc("POST "+webhookPath, a.may(a.webhook, domain.CapPush))
 	mux.HandleFunc("GET /v1/pools", a.may(a.pools, domain.CapPools))
 	mux.HandleFunc("GET /v1/status", a.may(a.status, domain.CapRead))
@@ -29,10 +31,17 @@ func (a *API) hubRoutes(mux *http.ServeMux) {
 type operation func(http.ResponseWriter, *http.Request) (fields, error)
 
 func (a *API) may(do operation, c domain.Capability) http.HandlerFunc {
+	answer := a.answer(do)
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !a.allowed(w, r, c) {
-			return
+		if a.allowed(w, r, c) {
+			answer(w, r)
 		}
+	}
+}
+
+// answer does an operation that itself checks what the caller may do.
+func (a *API) answer(do operation) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		answer, err := do(w, r)
 		if err != nil {
 			fail(w, err)
@@ -49,17 +58,36 @@ func (a *API) may(do operation, c domain.Capability) http.HandlerFunc {
 func (a *API) allowed(w http.ResponseWriter, r *http.Request, wanted ...domain.Capability) bool {
 	p, _ := domain.PrincipalFromContext(r.Context())
 	refused, err := a.Access.Refused(r.Context(), p, wanted...)
-	switch {
-	case err != nil:
-		fail(w, err)
-	case len(refused) == 0:
-		return true
-	case len(refused) == 1 && refused[0] == domain.CapPushReadings:
-		writeError(w, http.StatusForbidden, "The hub's policy doesn't let "+p.Name+" push plan readings")
-	default:
-		writeError(w, http.StatusForbidden, "The hub's policy doesn't let "+p.Name+" do this")
+	if err == nil && len(refused) > 0 {
+		err = forbidden(p, "do this")
 	}
-	return false
+	if err != nil {
+		fail(w, err)
+	}
+	return err == nil
+}
+
+func forbidden(p domain.Principal, what string) error {
+	return &badRequest{http.StatusForbidden, "The hub's policy doesn't let " + p.Name + " " + what}
+}
+
+// authorizePush returns why the caller may not push all of b, if so. All of it
+// is decided on one policy, before anything is stored. It also decides whether
+// the limits are believed without proof.
+func (a *API) authorizePush(ctx context.Context, p domain.Principal, b *domain.Batch) error {
+	refused, err := a.Access.Refused(ctx, p, domain.CapPush, domain.CapPushReadings, domain.CapPushLimits)
+	if err != nil {
+		return err
+	}
+	b.TrustedLimits = !slices.Contains(refused, domain.CapPushLimits)
+	limitsOnly := len(b.Messages) == 0 && len(b.Readings) == 0
+	switch {
+	case slices.Contains(refused, domain.CapPush) && (!limitsOnly || !b.TrustedLimits):
+		return forbidden(p, "do this")
+	case len(b.Readings) > 0 && slices.Contains(refused, domain.CapPushReadings):
+		return forbidden(p, "push plan readings")
+	}
+	return nil
 }
 
 func fail(w http.ResponseWriter, err error) {
@@ -88,21 +116,21 @@ func (a *API) ingest(w http.ResponseWriter, r *http.Request) (fields, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A certificate names its machine, so a push made with one may leave it out.
+	// A certificate or a user's token names its machine, so a push made with one
+	// may leave it out. An access key doesn't.
 	p, _ := domain.PrincipalFromContext(r.Context())
+	named := p.Type == domain.PrincipalMTLS || p.Type == domain.PrincipalUser
 	switch {
-	case p.Type == domain.PrincipalMTLS && b.Machine == "":
+	case named && b.Machine == "":
 		b.Machine = p.Name
 	case b.Machine == "":
 		return nil, badf("A push names its machine")
-	case p.Type == domain.PrincipalMTLS && b.Machine != p.Name:
+	case named && b.Machine != p.Name:
 		return nil, &badRequest{http.StatusForbidden, p.Name + " pushes as the machine " + p.Name + ", not " + b.Machine}
 	}
 	b.Proven = p.Type == domain.PrincipalMTLS
-	// Readings set every pool's headroom. Without the right to push them,
-	// nothing of the push is kept. Both rights are decided on one policy.
-	if len(b.Readings) > 0 && !a.allowed(w, r, domain.CapPush, domain.CapPushReadings) {
-		return nil, nil
+	if err := a.authorizePush(r.Context(), p, &b); err != nil {
+		return nil, err
 	}
 	count, err := a.Hub.Ingest(r.Context(), b)
 	if err != nil {

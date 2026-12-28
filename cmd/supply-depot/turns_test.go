@@ -54,6 +54,11 @@ func newTurnDepot(t *testing.T) *depot {
 // post sends body as the holder of the certificate of name.
 func (h *depot) post(t *testing.T, want int, name, target string, body any, header http.Header) obj {
 	t.Helper()
+	return h.postAs(t, want, domain.Principal{Type: domain.PrincipalMTLS, Name: name}, target, body, header)
+}
+
+func (h *depot) postAs(t *testing.T, want int, p domain.Principal, target string, body any, header http.Header) obj {
+	t.Helper()
 	text, isText := body.(string)
 	if !isText {
 		raw, err := json.Marshal(body)
@@ -68,11 +73,11 @@ func (h *depot) post(t *testing.T, want int, name, target string, body any, head
 	}
 	w := httptest.NewRecorder()
 	h.api.Server("", func(*http.Request) (domain.Principal, error) {
-		return domain.Principal{Type: domain.PrincipalMTLS, Name: name}, nil
+		return p, nil
 	}).Handler.ServeHTTP(w, r)
 	var answer obj
 	if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil || w.Code != want {
-		t.Fatalf("%s as %s: %d, not %d: %s", target, name, w.Code, want, w.Body)
+		t.Fatalf("%s as %s: %d, not %d: %s", target, p, w.Code, want, w.Body)
 	}
 	return answer
 }
