@@ -20,7 +20,8 @@ The container image is `ghcr.io/work-fort/supply-depot`. It keeps its database i
 | Endpoint | Sign-in | Answer |
 |---|---|---|
 | `GET /v1/health` | no | `200 {"ok":true}`, or `503` when the database doesn't answer |
-| `GET /ui/health` | no | a `workfort.common.v1.ServiceManifest` for Pylon: `267` (up, no UI) or `503` |
+| `GET /ui/health` | no | a `workfort.common.v1.ServiceManifest` for Pylon: `200`, `267` (up, built without the UI) or `503` |
+| `GET /ui/…` | no | the [web UI](#web-ui), which Scope loads |
 | `GET /metrics` | no | Prometheus metrics; each pool's series only for a caller who may read the pools |
 | `POST /v1/ingest` | yes | stores a machine's messages, readings and limits; there is no separate route for readings |
 | `POST /v1/webhooks/adjutant` | certificate | takes in Adjutant's `turn.finished` events; see [Turns](#turns) |
@@ -28,11 +29,13 @@ The container image is `ghcr.io/work-fort/supply-depot`. It keeps its database i
 | `GET /v1/status?provider=&account=` | yes | an account's use by window and project, `allTime` totals included |
 | `GET /v1/budget?provider=&account=` | yes | whether work may start; also takes `project`, `priority` and `group` |
 | `POST /v1/select` | yes | candidate accounts, best first |
+| `GET /v1/reports/usage` | yes | [who used what](#usage-reports), by team, project, board, run, agent, account, model or time |
 | `/v1/policy/shared` | yes | the policy, as `workfort.policy.v1`: read, replace, validate, evaluate, revisions and rollback |
 | anything else under `/v1/` | yes | `401` without a valid sign-in, else `404` |
 
 Health, budgets and selections never read the whole history. Recent usage is kept in memory, and each question first
-reads what was pushed since the last one. Only `/v1/status` adds up everything there is.
+reads what was pushed since the last one. Only `/v1/status` adds up everything there is, and a usage report reads the
+window that it is asked for. Both have connections of their own.
 
 A sign-in is one of these:
 
@@ -71,7 +74,8 @@ only access keys and super admins may do anything.
 | `usage:push` | `POST /v1/ingest` and `/v1/webhooks/adjutant`; with a certificate only as its own machine |
 | `readings:push` | plan readings in a push, besides `usage:push` |
 | `pools:read` | `GET /v1/pools` and each pool's metrics |
-| `usage:read` | `/v1/status`, `/v1/budget`, `/v1/select`, and `pools:read` |
+| `usage:read` | `/v1/status`, `/v1/budget`, `/v1/select`, everyone's usage reports, and `pools:read` |
+| `reports:read` | `/v1/reports/usage`, but only of the caller's own Hive teams, and for an agent its own |
 | `policy:read` | reading and evaluating the policy |
 | `policy:operate` | routine changes to it, and `policy:read` |
 | `policy:admin` | any change to it, and rolling back |
@@ -113,6 +117,39 @@ A feed is a runtime's use of a provider. Its tokens are counted from one kind of
 A machine can report limits only of accounts that it is known to use: from a response it pushed, or, if it pushes with its
 certificate, from a turn of the last 24 hours. A limit that comes before either waits without any effect. It applies once
 proof comes, and is dropped when the limit ends, after 24 hours at the latest. Sending it again doesn't extend it.
+
+## Usage reports
+
+`GET /v1/reports/usage` takes a `UsageReportRequest` of `workfort.allot.v1` as its query. To go into detail, send a row's
+value as a filter with another `group_by`:
+
+```sh
+curl -H "Authorization: Bearer $KEY" "http://127.0.0.1:17300/v1/reports/usage?start=2026-12-27T00:00:00Z&end=2026-12-28T00:00:00Z&group_by=USAGE_GROUP_BY_AGENT_ID&flow_team_id=tm_1"
+```
+
+- What isn't known is left out, never sent as 0 or as a sum of the rest. So a push that leaves out `cr`, `cw5m` or `cw1h`
+  says that it doesn't know them; if it measured none, it has to send 0. Rows from before this was recorded count as
+  measured, except for cache writes of 0 on providers other than `claude`.
+- Reasoning is known only of [turns](#turns) that count. No sender reports costs so far, so `costs` is always empty.
+- Usage without a value for `group_by` is in the `unattributed` row. A caller with `reports:read` never sees usage that
+  names none of their teams, not even in the totals. The team is the one that Flow recorded when the run started.
+- While Hive's teams aren't known, such callers get `503` and not an empty report.
+- Usage is stale when nothing that the caller may read came in for 6 hours, or for the `hub.fresh_for_ms` of the
+  database's settings.
+- Accounts go by their names in the fleet (`hub.aliases`). A page has 100 rows, or up to 500 with `page_size`.
+
+## Web UI
+
+`web/` is a module that Scope loads (`/quotas`): the pools, and usage reports that go from a team down to a run and its
+models. It is embedded with `-tags ui`, as `build:release` and the container image do.
+
+```sh
+mise run web:build                          # web/dist
+cd web && pnpm dev                          # against SUPPLY_DEPOT_URL, http://127.0.0.1:17300 by default
+```
+
+"Stale" in it means that the machines sent nothing new. A lost connection to the service is shown apart from that, and
+what was last received stays on screen.
 
 ## Moving from allot-hub
 
@@ -157,7 +194,7 @@ has no effect.
 
 ## Development
 
-`mise run ci` runs what CI runs: `lint`, `test` (with the race detector, and a load test without it) and
+`mise run ci` runs what CI runs: `lint`, `test` (with the race detector, and a load test without it), `web:test` and
 `build:release`.
 
 `TestParity` replays what a real `allot-hub` was asked and wants the same answers. `test/parity/record.py` records more
@@ -168,6 +205,7 @@ of these fixtures, all from made-up usage. `SUPPLY_DEPOT_PARITY=DIR` runs the te
 - `internal/domain`: types and ports; imports only the standard library
 - `internal/app`: use cases, written against the ports; imports only the standard library and `internal/domain`
 - `internal/infra`: adapters (`sqlite`, `oidc`, `mtls`, `hive`, `httpapi`, `policycodec`), none of which imports another
+- `web`: the UI, and what embeds it
 - `cmd/supply-depot`: wires them together
 
 `TestNothingGoesAroundThePorts` and `depguard` in `.golangci.yml` both hold the code, tests included, to this.
