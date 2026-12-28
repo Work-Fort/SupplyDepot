@@ -169,6 +169,9 @@ func decisionReason(d domain.Decision) string {
 		}
 		return "the plan reports only its limits, and none is hit; " + priority + " may start"
 	}
+	if len(d.Exhausted) > 0 {
+		return "nothing is left in " + strings.Join(d.Exhausted, ", ") + "; " + priority + " waits"
+	}
 	reason := "within budget"
 	switch d.Verdict {
 	case domain.VerdictOK:

@@ -50,6 +50,12 @@ type PoolWindow struct {
 // PercentKnown reports whether Percent and Remaining mean anything.
 func (w PoolWindow) PercentKnown() bool { return w.Tokens == nil || w.Estimated }
 
+// exhausted reports whether nothing is left of a window of a length. A reading
+// that doesn't say when the window resets counts for as long as one lasts.
+func (w PoolWindow) exhausted(length, now int64) bool {
+	return w.Percent >= 100 && (w.ResetsAt > now || w.ResetsAt <= 0 && now-w.At < length)
+}
+
 // Pool is one account of one provider's plan, over every machine.
 type Pool struct {
 	ID, Provider, Account string
