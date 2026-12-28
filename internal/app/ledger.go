@@ -40,7 +40,7 @@ type usage struct {
 	latest   map[[2]string][]domain.StoredReading
 	resets   map[[2]string]domain.StoredReading
 	first    map[string]int64 // when each account first answered in a session
-	last     map[string]int64 // when each account last answered at all
+	last     map[string]int64 // when each account last answered at all, failed turns aside
 	schedule int              // moves on with resets
 }
 
@@ -204,7 +204,9 @@ func (l *ledger) apply(ctx context.Context, c domain.Changes, now int64) error {
 		}
 		u := l.usage(m.Provider)
 		if m.Account != "" {
-			u.last[m.Account] = max(u.last[m.Account], m.At)
+			if !m.Failed {
+				u.last[m.Account] = max(u.last[m.Account], m.At)
+			}
 			if first, ok := u.first[m.Account]; m.Session != nil && (!ok || m.At < first) {
 				u.first[m.Account] = m.At
 			}

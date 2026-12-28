@@ -158,7 +158,7 @@ func (h *Hub) look(ctx context.Context) (*view, error) {
 	v.freshFor = freshFor(v.settings)
 	v.aliasText = v.settings[domain.SettingAliases]
 	v.aliases = domain.ParseAliases(v.aliasText)
-	limits, err := h.store.LatestLimits(ctx, domain.TokenProvider)
+	limits, err := h.store.LatestLimits(ctx, "")
 	if err == nil {
 		err = h.ledger.refresh(ctx, v.now)
 	}
@@ -167,14 +167,25 @@ func (h *Hub) look(ctx context.Context) (*view, error) {
 	}
 	h.ledger.mu.RLock()
 	defer h.ledger.mu.RUnlock()
-	var latest []domain.Reading
+	in := domain.MeteredInput{Answered: map[domain.AccountKey]int64{}}
+	var tokenLimits []domain.Limit
+	for _, l := range limits {
+		if l.Provider == domain.TokenProvider {
+			tokenLimits = append(tokenLimits, l)
+		} else {
+			in.Limits = append(in.Limits, l)
+		}
+	}
 	for provider, u := range h.ledger.providers {
 		if provider == domain.TokenProvider {
 			continue // its plan has no readings, whatever a machine says
 		}
+		for account, at := range u.last {
+			in.Answered[domain.AccountKey{Provider: provider, Account: account}] = at
+		}
 		for _, readings := range u.latest {
 			for _, r := range readings {
-				latest = append(latest, r.Reading)
+				in.Readings = append(in.Readings, r.Reading)
 			}
 		}
 	}
@@ -182,8 +193,8 @@ func (h *Hub) look(ctx context.Context) (*view, error) {
 	if u := h.ledger.providers[domain.TokenProvider]; u != nil {
 		uses = u.tokenUse(v.now)
 	}
-	v.pools = append(domain.MeteredPools(latest, v.aliases, v.now, v.freshFor, h.providers),
-		domain.TokenPools(domain.TokenProvider, uses, limits, domain.ParseTokenCaps(v.settings[domain.SettingTokenCaps]),
+	v.pools = append(domain.MeteredPools(in, v.aliases, v.now, v.freshFor, h.providers),
+		domain.TokenPools(domain.TokenProvider, uses, tokenLimits, domain.ParseTokenCaps(v.settings[domain.SettingTokenCaps]),
 			v.aliases, v.now, v.freshFor)...)
 	slices.SortFunc(v.pools, func(a, b domain.Pool) int { return strings.Compare(a.ID, b.ID) })
 	return v, nil
@@ -330,6 +341,10 @@ func (h *Hub) decide(ctx context.Context, v *view, b *domain.Budgets, q BudgetQu
 	}
 	project := b.Resolve(q.Project)
 	report, err := h.report(ctx, v, b, q.Provider, q.Account, project, nil)
+	var unknown *UnknownError
+	if errors.As(err, &unknown) && pool != nil && pool.Limited {
+		return domain.DecideByLimit(*pool, q.Priority), nil, nil // there is nothing but its limit to report
+	}
 	if err != nil {
 		return domain.Decision{}, nil, err
 	}

@@ -4,6 +4,7 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -152,6 +153,60 @@ func TestChangesUseTheIndex(t *testing.T) {
 		}
 		if !strings.HasPrefix(detail, "SEARCH") {
 			t.Errorf("%s: %s", query, detail)
+		}
+	}
+}
+
+func TestLatestLimits(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "x.db"))
+	want := func(provider string, want ...string) {
+		t.Helper()
+		limits, err := s.LatestLimits(t.Context(), provider)
+		var got []string
+		for _, l := range limits {
+			got = append(got, fmt.Sprintf("%s %s %d %s %d %d", l.Provider, l.Account, l.At, l.Code, l.RetryAt, l.ResetsAt))
+		}
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("of %q: %q, %v; want %q", provider, got, err, want)
+		}
+	}
+	want("")
+	want("claude")
+	limit := func(provider, account string, at int64, code string) domain.Limit {
+		return domain.Limit{Provider: provider, Account: account, At: at, Code: code, RetryAt: at + 1, ResetsAt: at + 2}
+	}
+	if _, err := s.Ingest(t.Context(), domain.Batch{Machine: "m", Limits: []domain.Limit{
+		limit("claude", "a", 1, "old"), limit("claude", "a", 5, "x"), limit("claude", "a", 5, "y"), limit("claude", "b", 3, "x"),
+		limit("agy", "a", 2, "x"), limit("openai-chatgpt", "z", 9, "old"), limit("openai-chatgpt", "z", 10, "x"),
+	}}, 1); err != nil {
+		t.Fatal(err)
+	}
+	claude := []string{"claude a 5 x 6 7", "claude a 5 y 6 7", "claude b 3 x 4 5"}
+	want("claude", claude...)
+	want("missing")
+	want("", append(append([]string{"agy a 2 x 3 4"}, claude...), "openai-chatgpt z 10 x 11 12")...)
+
+	for _, provider := range []string{"", "claude"} {
+		rows, err := s.read.Query("EXPLAIN QUERY PLAN "+latestLimits, provider)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(detail, "SCAN l") { // limits, or l for short
+				t.Errorf("reads every limit: %s", detail)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
