@@ -3,6 +3,7 @@
 package domain
 
 import (
+	"slices"
 	"sort"
 )
 
@@ -91,6 +92,24 @@ func (a Aliases) Of(account string) string {
 		return to
 	}
 	return account
+}
+
+// Names are what machines may call an account.
+func (a Aliases) Names(account string) []string {
+	var names []string
+	if a.Of(account) == account {
+		names = append(names, account)
+	}
+	for name := range a {
+		if name != account && a.Of(name) == account {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	if names == nil {
+		return []string{account} // its own name stands for another account
+	}
+	return names
 }
 
 func clampPercent(v float64) float64 { return min(max(v, 0), 100) }

@@ -54,6 +54,7 @@ type Message struct {
 	Session       *string
 	Model, Family *string
 	Tokens        Tokens
+	Known         KnownTokens
 	Account       string // as the machine names it; "" when not known
 	Machine       string // set by the store
 	Attribution   UsageAttribution

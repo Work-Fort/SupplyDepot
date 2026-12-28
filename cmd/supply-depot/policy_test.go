@@ -135,6 +135,8 @@ func TestEveryRouteNeedsItsCapability(t *testing.T) {
 		{"status", "GET", "/v1/status?provider=claude&account=kim", nil, []domain.Capability{domain.CapRead}},
 		{"budget", "GET", "/v1/budget?provider=claude&account=kim", nil, []domain.Capability{domain.CapRead}},
 		{"select", "POST", "/v1/select", func(string) any { return obj{"candidates": []obj{with(plan, obj{"id": "a"})}} }, []domain.Capability{domain.CapRead}},
+		{"report", "GET", "/v1/reports/usage?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&group_by=USAGE_GROUP_BY_DAY", nil,
+			[]domain.Capability{domain.CapRead, domain.CapReports}},
 		{"policy", "GET", shared, nil, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
 		{"capabilities", "GET", shared + "/capabilities", nil, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
 		{"revisions", "GET", shared + "/revisions", nil, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
@@ -194,7 +196,7 @@ func TestPolicyContract(t *testing.T) {
 		!strings.Contains(manifest, `"capability_base_paths":{"workfort.policy.v1":"/v1/policy/shared"}`) {
 		t.Errorf("manifest: %s", manifest)
 	}
-	if a := f.want(200, root, "GET", shared+"/capabilities", nil); a["bundles_supported"] != false || a["service"] != "allot" || len(a["capabilities"].([]any)) != 7 {
+	if a := f.want(200, root, "GET", shared+"/capabilities", nil); a["bundles_supported"] != false || a["service"] != "allot" || len(a["capabilities"].([]any)) != 8 {
 		t.Errorf("capabilities: %v", a)
 	}
 	if a := f.want(200, root, "GET", shared, nil); a["can_replace"] != true || a["snapshot"].(obj)["hujson"] != domain.EmptyPolicy {
@@ -265,7 +267,7 @@ func TestPolicyContract(t *testing.T) {
 	if source := d["sources"].([]any)[0].(obj); d["allowed"] != true || source["matched_principal"] != "team:moose" || source["rule"] != "push" {
 		t.Errorf("eval: %v", d)
 	}
-	if all := eval(obj{"principal": "user:nobody"})["decisions"].([]any); len(all) != 7 || all[0].(obj)["denied_reason"] != "no_grant" {
+	if all := eval(obj{"principal": "user:nobody"})["decisions"].([]any); len(all) != 8 || all[0].(obj)["denied_reason"] != "no_grant" {
 		t.Errorf("everything somebody may do: %v", all)
 	}
 	var names []string

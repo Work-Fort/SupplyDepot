@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -151,14 +150,12 @@ func (v *view) pool(provider, account string) *domain.Pool {
 }
 
 func (h *Hub) look(ctx context.Context) (*view, error) {
-	v := &view{now: h.now().UnixMilli(), freshFor: defaultFreshFor}
+	v := &view{now: h.now().UnixMilli()}
 	var err error
 	if v.settings, err = h.store.Settings(ctx); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrStore, err)
 	}
-	if ms, err := strconv.ParseInt(v.settings[domain.SettingFreshFor], 10, 64); err == nil && ms > 0 {
-		v.freshFor = ms
-	}
+	v.freshFor = freshFor(v.settings)
 	v.aliasText = v.settings[domain.SettingAliases]
 	v.aliases = domain.ParseAliases(v.aliasText)
 	limits, err := h.store.LatestLimits(ctx, domain.TokenProvider)

@@ -15,12 +15,18 @@ linters:
           files: ["**/internal/domain/**"]
           allow:
             - $gostd
+          deny:
+            - pkg: database/sql
+              desc: only adapters use a database
         app:
           list-mode: strict
           files: ["**/internal/app/**"]
           allow:
             - $gostd
             - github.com/Work-Fort/SupplyDepot/internal/domain$
+          deny:
+            - pkg: database/sql
+              desc: only adapters use a database
         # Also keeps adapters from importing each other.
         internal:
           list-mode: lax

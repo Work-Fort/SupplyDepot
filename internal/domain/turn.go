@@ -46,7 +46,7 @@ const (
 // former name of adjutant-native. The provider is a canonical one.
 func FeedAuthority(runtime, provider string) Authority {
 	switch {
-	case provider == TokenProvider: // allot reads adjutant-native's log of it
+	case provider == TokenProvider, provider == "agy": // allot scans these on every runtime
 		return ByResponse
 	case runtime == "adjutant-native" || runtime == "adjutant-openai":
 		return ByTurn

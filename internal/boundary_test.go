@@ -26,6 +26,8 @@ func goesAround(dir, pkg string) string {
 	first, _, _ := strings.Cut(pkg, "/")
 	standard := !strings.Contains(first, ".") && pkg != "C"
 	switch {
+	case within(pkg, "database/sql") && (within(dir, "domain") || within(dir, "app")):
+		return "only adapters use a database"
 	case within(dir, "domain"):
 		if !standard {
 			return "the domain imports only the standard library"
@@ -93,6 +95,8 @@ func TestBoundaryRules(t *testing.T) {
 	}{
 		{"domain", "encoding/json", true}, {"domain", "github.com/tailscale/hujson", false}, {"domain", "golang.org/x/text", false},
 		{"domain", here + "app", false}, {"domain", module, false}, {"domain", "C", false}, {"domain/deeper", proto, false},
+		{"domain", "database/sql", false}, {"domain/deeper", "database/sql/driver", false},
+		{"app", "database/sql", false}, {"app", "database/sql/driver", false}, {"infra/sqlite", "database/sql", true},
 		{"app", "context", true}, {"app", here + "domain", true}, {"app", here + "domainx", false}, {"app", proto, false},
 		{"app", here + "config", false}, {"app", here + "infra/sqlite", false},
 		{"config", "github.com/spf13/viper", true}, {"config", here + "domain", true}, {"config", here + "infra/oidc", false},

@@ -54,7 +54,7 @@ jobs:
           default_bump: false
           release_branches: ^master$
           tag_prefix: v
-          path_filter: cmd,internal,go.mod,go.sum,Dockerfile
+          path_filter: cmd,internal,web,go.mod,go.sum,Dockerfile
 
       - name: Check if new tag was created
         id: check_tag

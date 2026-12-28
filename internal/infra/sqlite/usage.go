@@ -57,7 +57,7 @@ func (s *Store) Ingest(ctx context.Context, b domain.Batch, at int64) (w domain.
 	if err != nil {
 		return w, err
 	}
-	if w.Messages, err = ingestMessages(ctx, tx, b, rev); err != nil {
+	if w.Messages, err = ingestMessages(ctx, tx, b, rev, at); err != nil {
 		return domain.Written{}, fmt.Errorf("store messages: %w", err)
 	}
 	insert := func(n int, query string, args func(i int) []any) (written int, err error) {
@@ -125,7 +125,7 @@ func (s *Store) Ingest(ctx context.Context, b domain.Batch, at int64) (w domain.
 	return w, nil
 }
 
-func ingestMessages(ctx context.Context, tx *sql.Tx, b domain.Batch, rev int64) (written int, err error) {
+func ingestMessages(ctx context.Context, tx *sql.Tx, b domain.Batch, rev, at int64) (written int, err error) {
 	if len(b.Messages) == 0 {
 		return 0, nil
 	}
@@ -145,7 +145,7 @@ func ingestMessages(ctx context.Context, tx *sql.Tx, b domain.Batch, rev int64) 
 	var again []*domain.Message
 	for i := range b.Messages {
 		m := &b.Messages[i]
-		res, err := insert.ExecContext(ctx, messageArgs(m, b.Machine, rev, kindOf(m))...)
+		res, err := insert.ExecContext(ctx, messageArgs(m, b.Machine, b.Proven, rev, at, kindOf(m))...)
 		if err != nil {
 			return 0, err
 		}
