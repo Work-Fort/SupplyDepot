@@ -28,7 +28,7 @@ The container image is `ghcr.io/work-fort/supply-depot`. It keeps its database i
 | `GET /v1/pools` | yes | what is left in each account, and which to use |
 | `GET /v1/status?provider=&account=` | yes | an account's use by window and project, `allTime` totals included |
 | `GET /v1/budget?provider=&account=` | yes | whether work may start; also takes `project`, `priority` and `group` |
-| `POST /v1/select` | yes | candidate accounts, best first |
+| `POST /v1/select` | yes | candidate accounts, best first; one with a limit window used up is held at every priority |
 | `GET /v1/reports/usage` | yes | [who used what](#usage-reports), by team, project, board, run, agent, account, model or time |
 | `/v1/policy/shared` | yes | the policy, as `workfort.policy.v1`: read, replace, validate, evaluate, revisions and rollback |
 | anything else under `/v1/` | yes | `401` without a valid sign-in, else `404` |

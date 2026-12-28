@@ -55,7 +55,8 @@ type Decision struct {
 	Allow, Fresh bool
 	ResetsAt     int64    // the latest reset of the windows behind the verdict
 	Windows      []string // the windows behind the verdict; none when ok
-	// Limited is set only on a plan that reports no percentages.
+	Exhausted    []string // the windows with nothing left, which hold every priority
+	// Limited is set only on a plan that reports no percentages, or at its limit.
 	Limited *bool
 }
 
@@ -74,9 +75,13 @@ func (r *Report) dispatchWindows(group string) []*WindowState {
 }
 
 // Decide says whether work of a priority may start for project. Without one,
-// only the plan's reserve holds it. On stale readings everything may start.
-func (r *Report) Decide(project *ProjectUsage, priority Priority, group string, fresh bool) Decision {
-	d := Decision{Priority: priority, Fresh: fresh}
+// only the plan's reserve and its limits hold it. pool is what was read of the
+// account, or nil. On stale readings everything may start.
+func (r *Report) Decide(project *ProjectUsage, priority Priority, group string, pool *Pool) Decision {
+	if pool != nil && pool.Limited {
+		return DecideByLimit(*pool, priority)
+	}
+	d := Decision{Priority: priority, Fresh: pool != nil && pool.Fresh}
 	for _, w := range r.dispatchWindows(group) {
 		reserve, budget := w.ReserveState(), "none"
 		if project != nil {
@@ -103,8 +108,37 @@ func (r *Report) Decide(project *ProjectUsage, priority Priority, group string, 
 		d.Windows = append(d.Windows, w.Spec.ID)
 		d.ResetsAt = max(d.ResetsAt, w.ResetsAt)
 	}
-	d.Allow = !fresh || d.Verdict.allows(priority)
+	d.Allow = !d.Fresh || d.Verdict.allows(priority)
+	if d.Fresh {
+		r.holdExhausted(&d, group, pool)
+	}
 	return d
+}
+
+// holdExhausted holds work of any priority while a window has nothing left:
+// the plan would refuse it, whatever the budgets say.
+func (r *Report) holdExhausted(d *Decision, group string, pool *Pool) {
+	var resetsAt int64
+	for _, w := range r.dispatchWindows(group) {
+		for _, read := range pool.Windows {
+			if read.Window == w.Spec.ID && read.exhausted(w.Spec.Length, r.Now) {
+				d.Exhausted = append(d.Exhausted, w.Spec.ID)
+				resetsAt = max(resetsAt, read.ResetsAt)
+			}
+		}
+	}
+	if len(d.Exhausted) == 0 {
+		return
+	}
+	if d.Allow { // the verdict's own windows wouldn't hold it
+		d.Windows, d.ResetsAt = nil, 0
+	}
+	for _, id := range d.Exhausted {
+		if !slices.Contains(d.Windows, id) {
+			d.Windows = append(d.Windows, id)
+		}
+	}
+	d.Allow, d.Verdict, d.ResetsAt = false, max(d.Verdict, VerdictOver), max(d.ResetsAt, resetsAt)
 }
 
 // DecideByLimit is the decision for a plan that reports no percentages: at its

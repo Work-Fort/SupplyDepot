@@ -333,7 +333,7 @@ func (h *Hub) decide(ctx context.Context, v *view, b *domain.Budgets, q BudgetQu
 	if err != nil {
 		return domain.Decision{}, nil, err
 	}
-	return report.Decide(report.Project(project), q.Priority, q.Group, pool != nil && pool.Fresh), report, nil
+	return report.Decide(report.Project(project), q.Priority, q.Group, pool), report, nil
 }
 
 func (v *view) accounts(provider string) map[string]bool {
