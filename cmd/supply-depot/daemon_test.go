@@ -170,7 +170,10 @@ func start(t *testing.T, cfg *config.Config) {
 	}
 }
 
-func TestBearerListener(t *testing.T) {
+// newIssuer runs an OIDC issuer, and returns its URL and what signs a token for
+// a sub.
+func newIssuer(t *testing.T) (url string, sign func(sub string) string) {
+	t.Helper()
 	key := newKey(t)
 	var idp *httptest.Server
 	idp = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -180,10 +183,28 @@ func TestBearerListener(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": idp.URL, "jwks_uri": idp.URL + "/keys"})
 	}))
-	defer idp.Close()
+	t.Cleanup(idp.Close)
+	js, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: key, KeyID: "k"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return idp.URL, func(sub string) string {
+		t.Helper()
+		token, err := jwt.Signed(js).Claims(map[string]any{
+			"iss": idp.URL, "sub": sub, "aud": "depot", "exp": time.Now().Add(time.Hour).Unix(),
+		}).Serialize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+}
+
+func TestBearerListener(t *testing.T) {
+	issuer, sign := newIssuer(t)
 	cfg := &config.Config{
 		Addr: freeAddr(t), DB: filepath.Join(t.TempDir(), "x.db"), LogLevel: "error",
-		OIDC: config.OIDC{Issuer: idp.URL, Audiences: []string{"depot"}},
+		OIDC: config.OIDC{Issuer: issuer, Audiences: []string{"depot"}},
 	}
 	start(t, cfg)
 	base := "http://" + cfg.Addr
@@ -205,16 +226,7 @@ func TestBearerListener(t *testing.T) {
 		t.Errorf("unknown path: %d", res.StatusCode)
 	}
 
-	js, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: key, KeyID: "k"}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := jwt.Signed(js).Claims(map[string]any{
-		"iss": idp.URL, "sub": "kim", "aud": "depot", "exp": time.Now().Add(time.Hour).Unix(),
-	}).Serialize()
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := sign("kim")
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		res, body := get(t, c, base+"/v1/made-up", token) // 404: past authentication
 		if res.StatusCode == 404 {
@@ -225,12 +237,12 @@ func TestBearerListener(t *testing.T) {
 		}
 	}
 
-	// A token shows the pools and nothing more, unless it is a super admin's.
-	if res, body := get(t, c, base+"/v1/pools", token); res.StatusCode != 200 {
+	// A token alone allows nothing.
+	if res, body := get(t, c, base+"/v1/pools", token); res.StatusCode != 403 {
 		t.Errorf("pools: %d %s", res.StatusCode, body)
 	}
 	const budget = "/v1/budget?provider=claude&account=kim"
-	if res, body := get(t, c, base+budget, token); res.StatusCode != 401 {
+	if res, body := get(t, c, base+budget, token); res.StatusCode != 403 {
 		t.Errorf("budget: %d %s", res.StatusCode, body)
 	}
 	execIn(t, cfg.DB, "INSERT INTO grants VALUES ('user', 'kim', 'super_admin', 0)")

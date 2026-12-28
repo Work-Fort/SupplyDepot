@@ -47,11 +47,12 @@ func Bearer(verifier domain.TokenVerifier, access *app.Access) Authenticator {
 
 // API is what the listeners have in common.
 type API struct {
-	Health  *app.Health
-	Metrics *Metrics
-	Hub     *app.Hub
-	Access  *app.Access
-	Version string
+	Health   *app.Health
+	Metrics  *Metrics
+	Hub      *app.Hub
+	Access   *app.Access
+	Policies *app.Policies
+	Version  string
 }
 
 // Server returns the server of one listener, whose callers auth names. Health,
@@ -60,6 +61,7 @@ type API struct {
 func (a *API) Server(addr string, auth Authenticator) *http.Server {
 	v1 := http.NewServeMux() // the authenticated operations go here
 	a.hubRoutes(v1)
+	a.policyRoutes(v1)
 	v1.HandleFunc("/", notFound)
 
 	mux := http.NewServeMux()
@@ -114,12 +116,14 @@ func (a *API) manifest(w http.ResponseWriter, r *http.Request) {
 		code, status = http.StatusServiceUnavailable, "unhealthy"
 	}
 	write(w, code, &commonv1.ServiceManifest{
-		Name:    "supply-depot",
-		Label:   "Supply Depot",
-		Route:   "/supply-depot",
-		Display: "nav",
-		Version: &a.Version,
-		Status:  &status,
+		Name:                "supply-depot",
+		Label:               "Supply Depot",
+		Route:               "/supply-depot",
+		Display:             "nav",
+		Version:             &a.Version,
+		Status:              &status,
+		Capabilities:        []string{policyContract},
+		CapabilityBasePaths: map[string]string{policyContract: policyBase},
 	})
 }
 

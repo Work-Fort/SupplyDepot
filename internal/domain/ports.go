@@ -2,7 +2,11 @@
 
 package domain
 
-import "context"
+import (
+	"context"
+	"errors"
+	"time"
+)
 
 // Pinger checks that the database answers.
 type Pinger interface {
@@ -15,7 +19,53 @@ type GrantStore interface {
 	// is called with any, and reports whether it did. Later calls change
 	// nothing, so an admin revoked at runtime stays revoked after a restart.
 	ImportBootstrapAdmins(ctx context.Context, admins []Principal) (bool, error)
-	HasRole(ctx context.Context, p Principal, role Role) (bool, error)
+	// RoleHolders lists who holds a role.
+	RoleHolders(ctx context.Context, role Role) ([]Principal, error)
+}
+
+// ErrPolicyMoved means that another policy was saved in the meantime.
+var ErrPolicyMoved = errors.New("the policy was changed in the meantime")
+
+// PolicyRevision is a policy document as it was saved. Revisions never change.
+type PolicyRevision struct {
+	Revision       int64
+	SHA256         string // of Text, in hex
+	Text           string
+	By             string
+	Note           string
+	At             time.Time
+	RolledBackFrom int64 // 0 when it isn't a rollback
+}
+
+// PolicyStore keeps every version of the policy.
+type PolicyStore interface {
+	// PolicyHead is the revision in force, or 0 when none was saved.
+	PolicyHead(ctx context.Context) (int64, error)
+	// PolicyRevision finds a revision; it is nil when there is none.
+	PolicyRevision(ctx context.Context, revision int64) (*PolicyRevision, error)
+	// PolicyRevisions lists revisions older than before (0: all), newest
+	// first and without their text.
+	PolicyRevisions(ctx context.Context, before int64, limit int) ([]PolicyRevision, error)
+	// SavePolicy puts r in force after revision base, and fills in what the
+	// store decides. It returns ErrPolicyMoved when base isn't in force.
+	SavePolicy(ctx context.Context, base int64, r PolicyRevision) (*PolicyRevision, error)
+}
+
+// DirectorySource asks Hive for its team directory.
+type DirectorySource interface {
+	// Fetch returns nil when the directory still has this etag.
+	Fetch(ctx context.Context, etag string) (*Directory, error)
+	// URL says where it comes from.
+	URL() string
+}
+
+// DirectoryCache keeps the last directory across restarts.
+type DirectoryCache interface {
+	// SaveDirectory keeps d as what source answered at a moment. A nil d says
+	// that the kept one still held then.
+	SaveDirectory(ctx context.Context, source string, d *Directory, at time.Time) error
+	// LoadDirectory returns nil when there is none from source.
+	LoadDirectory(ctx context.Context, source string) (d *Directory, at time.Time, err error)
 }
 
 // TokenVerifier turns a bearer token into the principal it names. It must not
@@ -27,7 +77,7 @@ type TokenVerifier interface {
 // Settings that the service reads for every request, by their keys.
 const (
 	SettingBudgets   = "budgets"
-	SettingPolicy    = "hub.policy"
+	SettingPolicy    = "hub.policy" // of allot-hub; adopted as the first revision
 	SettingAliases   = "hub.aliases"
 	SettingFreshFor  = "hub.fresh_for_ms"
 	SettingTokenCaps = "hub.token_caps"

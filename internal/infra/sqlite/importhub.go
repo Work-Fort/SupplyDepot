@@ -60,11 +60,12 @@ func (s *Store) ImportHub(ctx context.Context, path string) (messages int64, err
 	}
 	var used bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM main.messages) OR EXISTS (SELECT 1 FROM main.readings)
-		OR EXISTS (SELECT 1 FROM main.machines) OR EXISTS (SELECT 1 FROM main.hub_keys)`).Scan(&used); err != nil {
+		OR EXISTS (SELECT 1 FROM main.machines) OR EXISTS (SELECT 1 FROM main.hub_keys)
+		OR EXISTS (SELECT 1 FROM main.policy_revisions)`).Scan(&used); err != nil {
 		return 0, err
 	}
 	if used {
-		return 0, errors.New("the database already has usage or keys; a hub's is imported only into an empty one")
+		return 0, errors.New("the database already has usage, keys or a policy; a hub's is imported only into an empty one")
 	}
 	rev, err := bump(ctx, tx, "rev")
 	if err != nil {
@@ -105,6 +106,9 @@ func (s *Store) ImportHub(ctx context.Context, path string) (messages int64, err
 			SELECT key, value FROM hub.settings WHERE key = ?`, key); err != nil {
 			return 0, fmt.Errorf("import settings: %w", err)
 		}
+	}
+	if err := adoptHubPolicy(ctx, tx); err != nil {
+		return 0, fmt.Errorf("import the policy: %w", err)
 	}
 	if err := importMemory(ctx, tx); err != nil {
 		return 0, fmt.Errorf("import what reports remember: %w", err)

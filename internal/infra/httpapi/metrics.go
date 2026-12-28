@@ -33,8 +33,9 @@ type Metrics struct {
 var hubPaths = []string{"/v1/health", "/v1/ingest", "/v1/pools", "/v1/status", "/v1/budget", "/v1/select", "/metrics"}
 
 // NewMetrics returns the service's metrics. keysRefreshed says when the OIDC
-// keys were last fetched, and is nil without an issuer.
-func NewMetrics(version string, health *app.Health, keysRefreshed func() time.Time) *Metrics {
+// keys were last fetched, and is nil without an issuer; directoryChecked when
+// Hive last confirmed its directory, and is nil without a Hive.
+func NewMetrics(version string, health *app.Health, keysRefreshed, directoryChecked func() time.Time) *Metrics {
 	m := &Metrics{
 		registry: prometheus.NewRegistry(),
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -91,12 +92,18 @@ func NewMetrics(version string, health *app.Health, keysRefreshed func() time.Ti
 		m.registry.MustRegister(c)
 		m.hubIngested[name] = c
 	}
-	if keysRefreshed != nil {
-		m.registry.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "supply_depot_oidc_keys_refreshed_timestamp_seconds",
-			Help: "When the OIDC issuer's keys were last fetched; 0 when never.",
-		}, func() float64 {
-			if t := keysRefreshed(); !t.IsZero() {
+	for _, last := range []struct {
+		name, help string
+		at         func() time.Time
+	}{
+		{"supply_depot_oidc_keys_refreshed_timestamp_seconds", "When the OIDC issuer's keys were last fetched; 0 when never.", keysRefreshed},
+		{"supply_depot_hive_directory_checked_timestamp_seconds", "When Hive last confirmed its team directory; 0 when never.", directoryChecked},
+	} {
+		if last.at == nil {
+			continue
+		}
+		m.registry.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: last.name, Help: last.help}, func() float64 {
+			if t := last.at(); !t.IsZero() {
 				return float64(t.Unix())
 			}
 			return 0
@@ -132,10 +139,10 @@ func (a *API) metrics(auth Authenticator) http.Handler {
 
 func (a *API) readsPools(auth Authenticator, r *http.Request) bool {
 	p, err := auth(r)
-	if err != nil || p.Type == domain.PrincipalUser {
-		return false // allot-hub takes a token for /v1/pools alone
+	if err != nil {
+		return false
 	}
-	refused, err := a.Access.Refused(r.Context(), p, domain.CapRead)
+	refused, err := a.Access.Refused(r.Context(), p, domain.CapPools)
 	return err == nil && len(refused) == 0
 }
 

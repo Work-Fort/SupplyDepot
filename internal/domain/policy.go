@@ -3,23 +3,9 @@
 package domain
 
 import (
-	"bytes"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
-	"strings"
-)
-
-// Capability is something that a caller may do.
-type Capability string
-
-// The capabilities. Readings set every pool's headroom, so pushing them needs
-// more trust than pushing usage.
-const (
-	CapPush         Capability = "usage:push"
-	CapRead         Capability = "usage:read"
-	CapPushReadings Capability = "readings:push"
+	"sort"
 )
 
 const (
@@ -27,197 +13,234 @@ const (
 	maxPolicyEntries = 1000
 )
 
-// Policy says who may do what. Whoever no rule names may do nothing.
+// Policy is what a policy document says. Whoever no rule names may do nothing;
+// rules only add.
 type Policy struct {
-	groups map[string][]string
-	rules  []policyRule
+	Groups []PolicyGroup
+	Rules  []PolicyRule
+	Tests  []PolicyTest
 }
 
-type policyRule struct{ principals, capabilities []string }
-
-// ParsePolicy reads an allot-hub policy: JSON that may have comments and
-// trailing commas.
-func ParsePolicy(text string) (*Policy, error) {
-	if len(text) > maxPolicyBytes {
-		return nil, errors.New("it is too large")
-	}
-	var doc struct {
-		Groups map[string][]string           `json:"groups"`
-		Allot  *[]map[string]json.RawMessage `json:"allot"`
-	}
-	if err := json.Unmarshal(plainJSON(text), &doc); err != nil {
-		return nil, err
-	}
-	if doc.Allot == nil {
-		return nil, errors.New(`it has no "allot" list of rules`)
-	}
-	if len(*doc.Allot) > maxPolicyEntries || len(doc.Groups) > maxPolicyEntries {
-		return nil, errors.New("it has too many entries")
-	}
-	p := &Policy{groups: doc.Groups}
-	named := func(list []string) bool {
-		return list != nil && len(list) <= maxPolicyEntries &&
-			!slices.ContainsFunc(list, func(s string) bool { return strings.TrimSpace(s) == "" })
-	}
-	for name, members := range doc.Groups {
-		if !named(members) {
-			return nil, fmt.Errorf("groups.%s must be a list of names", name)
-		}
-	}
-	for i, fields := range *doc.Allot {
-		var r policyRule
-		for field, value := range fields {
-			var list *[]string
-			switch field {
-			case "principals":
-				list = &r.principals
-			case "capabilities":
-				list = &r.capabilities
-			default:
-				return nil, fmt.Errorf("allot[%d]: no field %q in a rule", i, field)
-			}
-			if err := json.Unmarshal(value, list); err != nil {
-				return nil, fmt.Errorf("allot[%d]: %w", i, err)
-			}
-		}
-		if !named(r.principals) || !named(r.capabilities) {
-			return nil, fmt.Errorf("allot[%d]: a rule needs a list of principals and one of capabilities", i)
-		}
-		for _, name := range r.principals {
-			if group, ok := strings.CutPrefix(name, "group:"); ok && p.groups[group] == nil {
-				return nil, fmt.Errorf("allot[%d]: no group %q", i, group)
-			}
-		}
-		for _, c := range r.capabilities {
-			if !slices.Contains([]Capability{"*", CapPush, CapRead, CapPushReadings}, Capability(c)) {
-				return nil, fmt.Errorf("allot[%d]: no capability %q", i, c)
-			}
-		}
-		p.rules = append(p.rules, r)
-	}
-	return p, nil
+// PolicyGroup is a named list of principals.
+type PolicyGroup struct {
+	Name    string
+	Members []string
 }
 
-// Allows reports whether the machine name may use a capability.
-func (p *Policy) Allows(name string, c Capability) bool {
-	matches := func(pattern string) bool {
-		if start, ok := strings.CutSuffix(pattern, "*"); ok {
-			return strings.HasPrefix(name, start)
-		}
-		return pattern == name
-	}
-	return name != "" && slices.ContainsFunc(p.rules, func(r policyRule) bool {
-		return (slices.Contains(r.capabilities, "*") || slices.Contains(r.capabilities, string(c))) &&
-			slices.ContainsFunc(r.principals, func(entry string) bool {
-				if group, ok := strings.CutPrefix(entry, "group:"); ok {
-					return slices.ContainsFunc(p.groups[group], matches)
-				}
-				return matches(entry)
-			})
-	})
+// PolicyRule gives capabilities, as written, to principals.
+type PolicyRule struct {
+	ID           string   `json:"id,omitempty"`
+	Description  string   `json:"description,omitempty"`
+	Principals   []string `json:"principals"`
+	Capabilities []string `json:"capabilities"`
 }
 
-// plainJSON blanks out comments and trailing commas. What it can't make sense
-// of stays, for the JSON reader to refuse.
-func plainJSON(text string) []byte {
-	out := []byte(text)
-	blank := func(from, to int) {
-		for i := from; i < to; i++ {
-			if out[i] != '\n' {
-				out[i] = ' '
-			}
-		}
+func (r PolicyRule) equal(other PolicyRule) bool {
+	return r.ID == other.ID && r.Description == other.Description &&
+		slices.Equal(r.Principals, other.Principals) && slices.Equal(r.Capabilities, other.Capabilities)
+}
+
+// PolicyTest is an assertion that must hold for a policy to be saved.
+type PolicyTest struct {
+	Name      string   `json:"name,omitempty"`
+	Principal string   `json:"principal"`
+	Allow     []string `json:"allow,omitempty"`
+	Deny      []string `json:"deny,omitempty"`
+}
+
+func (t PolicyTest) equal(other PolicyTest) bool {
+	return t.Name == other.Name && t.Principal == other.Principal &&
+		slices.Equal(t.Allow, other.Allow) && slices.Equal(t.Deny, other.Deny)
+}
+
+// GrantSource is why somebody may do something.
+type GrantSource struct {
+	SuperAdmin bool
+	Rule       string // its ID, or "rules[<index>]"
+	Matched    string // the principal, group or team that the rule names
+	Grant      string // as written
+}
+
+// Why a decision is a no.
+const (
+	DeniedNoGrant     = "no_grant"
+	DeniedTeamUnknown = "team_membership_unknown"
+)
+
+// PolicyDecision is whether a principal may use a capability, and why.
+type PolicyDecision struct {
+	Principal  string // as the policy names it
+	Capability Capability
+	Allowed    bool
+	Sources    []GrantSource
+	Reason     string // when not allowed
+}
+
+// Rulebook answers who may do what by one policy, the super admins and what is
+// known of the teams.
+type Rulebook struct {
+	groups map[string][]subject
+	rules  []rulebookRule
+	supers []Principal
+	teams  Teams
+}
+
+type rulebookRule struct {
+	name         string
+	principals   []subject
+	capabilities []string
+}
+
+// NewRulebook compiles a policy that has no errors; an entry that can't be
+// read stands for nobody. teams may be nil when none is known.
+func NewRulebook(p Policy, supers []Principal, teams Teams) *Rulebook {
+	if teams == nil {
+		teams = noTeams{}
 	}
-	comma, last := -1, byte(0) // the last comma after a value; the last character that counts
-	for i := 0; i < len(text); {
-		rest := text[i:]
-		end := 0
-		if strings.HasPrefix(rest, "//") {
-			if end = strings.IndexByte(rest, '\n'); end < 0 {
-				end = len(rest)
-			}
-		} else if strings.HasPrefix(rest, "/*") {
-			end = max(0, strings.Index(rest[2:], "*/")+4)
-			if end == 3 {
-				end = 0 // it never closes
+	b := &Rulebook{groups: map[string][]subject{}, supers: supers, teams: teams}
+	subjects := func(entries []string) []subject {
+		var out []subject
+		for _, entry := range entries {
+			if s, err := parseSubject(entry); err == nil {
+				out = append(out, s)
 			}
 		}
-		if end > 0 {
-			blank(i, i+end)
-			i += end
+		return out
+	}
+	for _, g := range p.Groups {
+		b.groups[g.Name] = subjects(g.Members)
+	}
+	for i, r := range p.Rules {
+		b.rules = append(b.rules, rulebookRule{ruleName(i, r), subjects(r.Principals), r.Capabilities})
+	}
+	return b
+}
+
+func ruleName(i int, r PolicyRule) string {
+	if r.ID != "" {
+		return r.ID
+	}
+	return fmt.Sprintf("rules[%d]", i)
+}
+
+// members are the subjects that s stands for, once its group is opened. A
+// group in a group stands for nobody.
+func (b *Rulebook) members(s subject) []subject {
+	if s.group == "" {
+		return []subject{s}
+	}
+	return slices.DeleteFunc(slices.Clone(b.groups[s.group]), func(m subject) bool { return m.group != "" })
+}
+
+// Decide answers whether p may use c.
+func (b *Rulebook) Decide(p Principal, c Capability) PolicyDecision {
+	return b.decide(subject{Principal: p}, c)
+}
+
+func (b *Rulebook) decide(who subject, c Capability) PolicyDecision {
+	d := PolicyDecision{Principal: who.String(), Capability: c, Reason: DeniedNoGrant}
+	if who.team == "" && !who.prefix && slices.Contains(b.supers, who.Principal) {
+		d.Sources = append(d.Sources, GrantSource{SuperAdmin: true, Matched: d.Principal, Grant: "*"})
+	}
+	for _, r := range b.rules {
+		grants := slices.DeleteFunc(slices.Clone(r.capabilities), func(grant string) bool { return !gives(grant, c) })
+		if len(grants) == 0 {
 			continue
 		}
-		c := text[i]
-		i++
-		switch c {
-		case ' ', '\t', '\r', '\n':
-			continue
-		case '}', ']':
-			if comma >= 0 {
-				blank(comma, comma+1)
-			}
-		case '"':
-			for i < len(text) && text[i] != '"' {
-				if text[i] == '\\' {
-					i++
+		for _, entry := range r.principals {
+			if !slices.ContainsFunc(b.members(entry), func(m subject) bool {
+				yes, known := m.covers(who, b.teams)
+				if !known {
+					d.Reason = DeniedTeamUnknown
 				}
-				i++
+				return yes
+			}) {
+				continue
 			}
-			i++
+			for _, grant := range grants {
+				d.Sources = append(d.Sources, GrantSource{Rule: r.name, Matched: entry.String(), Grant: grant})
+			}
 		}
-		if comma = -1; c == ',' && last != 0 && !strings.ContainsRune("[{,:", rune(last)) {
-			comma = i - 1
-		}
-		last = c
 	}
+	if d.Allowed = len(d.Sources) > 0; d.Allowed {
+		d.Reason = ""
+	}
+	return d
+}
+
+// WhoMay lists everyone who may use c, by name: principals, names ending in
+// "*", and teams whose members aren't known.
+func (b *Rulebook) WhoMay(c Capability) []PolicyDecision {
+	found := map[string]subject{}
+	add := func(s subject) { found[s.String()] = s }
+	for _, p := range b.supers {
+		add(subject{Principal: p})
+	}
+	for _, r := range b.rules {
+		if !slices.ContainsFunc(r.capabilities, func(grant string) bool { return gives(grant, c) }) {
+			continue
+		}
+		for _, entry := range r.principals {
+			for _, s := range b.members(entry) {
+				people, known := b.expand(s)
+				if !known {
+					add(s)
+				}
+				for _, one := range people {
+					add(one)
+				}
+			}
+		}
+	}
+	out := make([]PolicyDecision, 0, len(found))
+	for _, s := range found {
+		out = append(out, b.decide(s, c))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Principal < out[j].Principal })
 	return out
 }
 
-// ParseAliases reads the accounts' names in the fleet. Entries that aren't
-// names are left out.
-func ParseAliases(text string) Aliases {
-	var doc map[string]any
-	if json.Unmarshal([]byte(text), &doc) != nil {
-		return nil
+// expand replaces a team by its members, if they are known.
+func (b *Rulebook) expand(s subject) (people []subject, known bool) {
+	if s.team == "" {
+		return []subject{s}, true
 	}
-	aliases := Aliases{}
-	for from, to := range doc {
-		if name, _ := to.(string); name != "" {
-			aliases[from] = name
-		}
+	members, known := b.teams.Members(s.team)
+	for _, m := range members {
+		people = append(people, subject{Principal: m})
 	}
-	return aliases
+	return people, known
 }
 
-// ParseTokenCaps reads the caps of the token provider's accounts, by their
-// names in the fleet. A document that isn't valid sets none.
-func ParseTokenCaps(text string) map[string]TokenCap {
-	if text == "" || len(text) > maxPolicyBytes {
-		return nil
-	}
-	var doc map[string][]struct {
-		Account string           `json:"account"`
-		Windows map[string]int64 `json:"windows"`
-	}
-	in := json.NewDecoder(bytes.NewReader(plainJSON(text)))
-	in.DisallowUnknownFields()
-	if in.Decode(&doc) != nil || len(doc) != 1 || len(doc[TokenProvider]) > maxPolicyEntries {
-		return nil
-	}
-	caps := map[string]TokenCap{}
-	for _, entry := range doc[TokenProvider] {
-		if len(entry.Windows) == 0 {
-			return nil
+// TestResult is the outcome of one permission of an assertion.
+type TestResult struct {
+	Index    int
+	Test     PolicyTest
+	Want     bool
+	Decision PolicyDecision
+}
+
+// Passed reports whether the assertion held.
+func (r TestResult) Passed() bool { return r.Decision.Allowed == r.Want }
+
+// Run checks assertions, which have no errors, against the policy.
+func (b *Rulebook) Run(tests []PolicyTest) []TestResult {
+	var out []TestResult
+	for i, t := range tests {
+		p, err := ParsePolicyPrincipal(t.Principal)
+		if err != nil {
+			continue
 		}
-		for window, tokens := range entry.Windows {
-			if (window != "5h" && window != "7d") || tokens <= 0 {
-				return nil
+		for _, list := range []struct {
+			names []string
+			want  bool
+		}{{t.Allow, true}, {t.Deny, false}} {
+			for _, name := range list.names {
+				if c, ok := FindCapability(name); ok {
+					out = append(out, TestResult{i, t, list.want, b.Decide(p, c.Name)})
+				}
 			}
 		}
-		if _, twice := caps[entry.Account]; twice || strings.TrimSpace(entry.Account) == "" {
-			return nil
-		}
-		caps[entry.Account] = TokenCap{InShort: entry.Windows["5h"], InLong: entry.Windows["7d"]}
 	}
-	return caps
+	return out
 }

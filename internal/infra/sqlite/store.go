@@ -79,6 +79,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err := migrate(ctx, s.write); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
+	if err := s.adoptOldPolicy(ctx); err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
 	if s.read, err = openPool(path, maxReaders, "query_only(on)"); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
@@ -144,6 +147,7 @@ func (s *Store) Ping(ctx context.Context) error {
 	var found int
 	return s.health.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM meta) + EXISTS (SELECT 1 FROM messages)
 		+ EXISTS (SELECT 1 FROM readings) + EXISTS (SELECT 1 FROM limits) + EXISTS (SELECT 1 FROM machines)
+		+ EXISTS (SELECT 1 FROM grants) + EXISTS (SELECT 1 FROM policy_revisions)
 		+ EXISTS (SELECT 1 FROM hub_keys) + EXISTS (SELECT 1 FROM settings) + EXISTS (SELECT 1 FROM counters)`).Scan(&found)
 }
 
@@ -176,13 +180,4 @@ func (s *Store) ImportBootstrapAdmins(ctx context.Context, admins []domain.Princ
 		}
 	}
 	return true, tx.Commit()
-}
-
-// HasRole implements domain.GrantStore.
-func (s *Store) HasRole(ctx context.Context, p domain.Principal, role domain.Role) (bool, error) {
-	var ok bool
-	err := s.read.QueryRowContext(ctx,
-		"SELECT EXISTS (SELECT 1 FROM grants WHERE principal_type = ? AND principal = ? AND role = ?)",
-		string(p.Type), p.Name, string(role)).Scan(&ok)
-	return ok, err
 }

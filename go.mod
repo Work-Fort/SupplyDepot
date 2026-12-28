@@ -10,6 +10,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/spf13/viper v1.21.0
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.64.0
 )
