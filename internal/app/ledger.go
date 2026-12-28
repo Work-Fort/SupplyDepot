@@ -103,6 +103,10 @@ func (l *ledger) usage(provider string) *usage {
 func (l *ledger) refresh(ctx context.Context, now int64) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// What is read here serves every later question, so a caller that hangs up
+	// doesn't stop it half-way.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
+	defer cancel()
 	if l.rev < 0 {
 		return l.load(ctx, now)
 	}
@@ -571,4 +575,7 @@ func (l *ledger) flush(ctx context.Context) error {
 	return err
 }
 
-const flushEvery = 15 * time.Second
+const (
+	flushEvery     = 15 * time.Second
+	refreshTimeout = time.Minute // enough to load a long history
+)

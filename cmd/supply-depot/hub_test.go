@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -251,5 +252,72 @@ func TestImportHub(t *testing.T) {
 	}
 	if a := h.ask(t, 200, "GET", "/v1/budget?provider=claude&account=kim&project=atlas", nil); a["verdict"] != "over" {
 		t.Errorf("budget: %v", a)
+	}
+}
+
+// TestQuestionsDuringPushes is for the race detector: questions, pushes,
+// corrections and the background flush all share what is kept in memory.
+func TestQuestionsDuringPushes(t *testing.T) {
+	h := newDepot(t, map[string]string{"budgets": `{"default":{"weekly":20}}`})
+	now := h.now.UnixMilli()
+	push := func(worker, n int) []byte {
+		plan := obj{"provider": "claude", "account": fmt.Sprintf("a%d", worker)}
+		body, err := json.Marshal(obj{"machine": fmt.Sprintf("m%d", worker),
+			"messages": []obj{
+				with(plan, obj{"id": fmt.Sprintf("%d-%d", worker, n), "ts": now - int64(1000-n), "project": "p", "session": "s", "output": 10}),
+				with(plan, obj{"id": fmt.Sprintf("%d-%d", worker, n/2), "ts": now, "project": "q", "session": "s"}),
+				{"provider": "claude", "id": fmt.Sprintf("%d-%d-x", worker, n), "ts": now - int64(1000-n), "project": "p", "session": "s", "output": 1}},
+			"readings": []obj{with(plan, obj{"ts": now - int64(1000-n), "source": "line", "window": "weekly", "percent": n / 10, "resetsAt": now + 86400000}),
+				{"provider": "claude", "ts": now - int64(1000-n), "source": "poll", "session": "s", "window": "weekly", "percent": n / 10, "resetsAt": now + 86400000}}})
+		if err != nil {
+			t.Error(err)
+		}
+		return body
+	}
+	for worker := range 2 {
+		h.do("POST", "/v1/ingest", push(worker, 0), testKey)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var running, background sync.WaitGroup
+	background.Go(func() {
+		for ctx.Err() == nil {
+			stopped, stop := context.WithCancel(ctx)
+			stop()
+			h.hub.Run(stopped) // one flush
+		}
+	})
+	ask := func(method, target string, body []byte) {
+		if w := h.do(method, target, body, testKey); w.Code != 200 {
+			t.Errorf("%s: %d %s", target, w.Code, w.Body)
+		}
+	}
+	for worker := range 2 {
+		running.Go(func() {
+			for n := 1; n < 60; n++ {
+				ask("POST", "/v1/ingest", push(worker, n))
+			}
+		})
+		running.Go(func() {
+			for range 60 {
+				ask("GET", fmt.Sprintf("/v1/budget?provider=claude&account=a%d&project=p", worker), nil)
+				ask("POST", "/v1/select", []byte(`{"candidates":[{"id":"0","provider":"claude","account":"a0"},{"id":"1","provider":"claude","account":"a1"}]}`))
+				ask("GET", fmt.Sprintf("/v1/status?provider=claude&account=a%d", worker), nil)
+				ask("GET", "/metrics", nil)
+			}
+		})
+	}
+	running.Wait()
+	cancel()
+	background.Wait()
+	// Followed or read anew, the usage is the same.
+	total := func() any {
+		status := h.ask(t, 200, "GET", "/v1/status?provider=claude&account=a1", nil)
+		delete(status, "generatedAt")
+		return status
+	}
+	before := total()
+	h.restart(t)
+	if wrong := differences("", before, total()); len(wrong) > 0 {
+		t.Errorf("after a restart: %v", wrong)
 	}
 }

@@ -225,6 +225,19 @@ func TestBearerListener(t *testing.T) {
 		}
 	}
 
+	// A token shows the pools and nothing more, unless it is a super admin's.
+	if res, body := get(t, c, base+"/v1/pools", token); res.StatusCode != 200 {
+		t.Errorf("pools: %d %s", res.StatusCode, body)
+	}
+	const budget = "/v1/budget?provider=claude&account=kim"
+	if res, body := get(t, c, base+budget, token); res.StatusCode != 401 {
+		t.Errorf("budget: %d %s", res.StatusCode, body)
+	}
+	execIn(t, cfg.DB, "INSERT INTO grants VALUES ('user', 'kim', 'super_admin', 0)")
+	if res, body := get(t, c, base+budget, token); res.StatusCode != 404 {
+		t.Errorf("a super admin's budget of no account: %d %s", res.StatusCode, body)
+	}
+
 	_, metrics := get(t, c, base+"/metrics", "")
 	for _, want := range []string{
 		`supply_depot_http_requests_total{route="GET /v1/health",status="200"} 1`,
