@@ -5,6 +5,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -61,6 +62,9 @@ type Config struct {
 	OIDC            OIDC
 	Hive            Hive
 	BootstrapAdmins []domain.Principal
+	// WebhookKeys sign the webhooks that this service receives; none when they
+	// needn't be signed.
+	WebhookKeys [][]byte
 }
 
 // AddFlags declares every setting on flags. Each is also read from the
@@ -84,6 +88,7 @@ func AddFlags(flags *pflag.FlagSet) {
 	flags.String("hive-ca-cert", "", "more authorities to trust for Hive's HTTPS (PEM)")
 	flags.String("hive-client-cert", "", "client certificate to sign in to Hive with (PEM)")
 	flags.String("hive-client-key", "", "key of --hive-client-cert (PEM)")
+	flags.String("webhook-secret-file", "", "file with the whsec_ secrets that webhooks must be signed with, one per line; empty asks for no signature")
 	flags.StringSlice("bootstrap-admin", nil, "first super admins, as user:<sub> or mtls:<name>; read once per database")
 }
 
@@ -148,6 +153,12 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 		}
 		cfg.BootstrapAdmins = append(cfg.BootstrapAdmins, p)
 	}
+	if name := v.GetString("webhook-secret-file"); name != "" {
+		var err error
+		if cfg.WebhookKeys, err = readWebhookKeys(name); err != nil {
+			return nil, fmt.Errorf("webhook-secret-file: %w", err)
+		}
+	}
 	if cfg.DB == "" {
 		dir, err := xdgDir("XDG_STATE_HOME", ".local/state")
 		if err != nil {
@@ -156,6 +167,28 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 		cfg.DB = filepath.Join(dir, "supply-depot.db")
 	}
 	return cfg, cfg.validate()
+}
+
+// readWebhookKeys reads Standard Webhooks secrets ("whsec_<base64>"), one per
+// line, so that a new one can be added before the old one goes. Its errors
+// don't show them.
+func readWebhookKeys(name string) ([][]byte, error) {
+	text, err := os.ReadFile(name) //nolint:gosec // the operator names it
+	if err != nil {
+		return nil, err
+	}
+	var keys [][]byte
+	for _, secret := range strings.Fields(string(text)) {
+		key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_"))
+		if err != nil || len(key) == 0 {
+			return nil, fmt.Errorf("secret %d is not whsec_<base64>", len(keys)+1)
+		}
+		keys = append(keys, key)
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("there is no secret in it")
+	}
+	return keys, nil
 }
 
 func (c *Config) validate() error {

@@ -148,6 +148,7 @@ type depot struct {
 	hub     *app.Hub
 	store   *sqlite.Store
 	access  *app.Access
+	api     *httpapi.API
 }
 
 func newDepot(t *testing.T, settings map[string]string) *depot {
@@ -173,7 +174,7 @@ func (h *depot) open(t *testing.T) {
 	access := app.NewAccess(store, store, store, nil)
 	api := &httpapi.API{Health: health, Metrics: httpapi.NewMetrics("test", health, nil, nil), Access: access,
 		Policies: app.NewPolicies(access), Hub: h.hub, Version: "test"}
-	h.access = access
+	h.access, h.api = access, api
 	h.handler = api.Server("", httpapi.Bearer(nil, access)).Handler
 }
 

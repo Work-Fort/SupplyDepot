@@ -6,6 +6,8 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -48,7 +50,18 @@ func TestRoutingUnderLoad(t *testing.T) {
 			(i * 300000 %% (7 * 86400000)) / 7000000.0, ?1 + 86400000 - ((7999 - i) * 300000 / (7 * 86400000)) * 7 * 86400000, '', 1 FROM n`,
 		accounts), now)
 
-	cfg := &config.Config{Addr: freeAddr(t), DB: path, LogLevel: "error"}
+	ca, dir := newAuthority(t), t.TempDir()
+	files := config.MTLS{Addr: freeAddr(t), SANSuffix: "agents.example",
+		CertFile: filepath.Join(dir, "s.crt"), KeyFile: filepath.Join(dir, "s.key"), ClientCAFile: filepath.Join(dir, "ca.crt")}
+	cert, key := ca.issue(t, 1, x509.ExtKeyUsageServerAuth, "localhost")
+	write(t, files.CertFile, cert)
+	write(t, files.KeyFile, key)
+	write(t, files.ClientCAFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.cert.Raw}))
+	cert, key = ca.issue(t, 2, x509.ExtKeyUsageClientAuth, "worker.agents.example")
+	agent := ca.client(t, cert, key)
+	execIn(t, path, "INSERT INTO grants VALUES ('mtls', 'worker', 'super_admin', 0)")
+
+	cfg := &config.Config{Addr: freeAddr(t), DB: path, LogLevel: "error", MTLS: files}
 	started := time.Now()
 	start(t, cfg)
 	t.Logf("started in %v", time.Since(started))
@@ -79,6 +92,7 @@ func TestRoutingUnderLoad(t *testing.T) {
 	asked := []struct{ method, target, body string }{
 		{"GET", "/v1/health", ""},
 		{"GET", "/ui/health", ""},
+		{"GET", "/v1/pools", ""},
 		{"GET", "/v1/budget?provider=claude&account=account-1&project=project-3", ""},
 		{"POST", "/v1/select", `{"project":"project-3","candidates":[` + strings.Join(candidates, ",") + `]}`},
 	}
@@ -104,6 +118,29 @@ func TestRoutingUnderLoad(t *testing.T) {
 			}
 		})
 	}
+	turns := 0
+	running.Go(func() { // turns of a feed that they are counted from
+		for ; time.Now().Before(end); turns++ {
+			body := fmt.Sprintf(`{"type":"turn.finished","timestamp":%q,"data":{"runtime":"adjutant-native","provider":"anthropic",
+				"account":"account-1","session_id":"native","tokens":{"input_tokens":50,"output_tokens":10}}}`, time.Now().UTC().Format(time.RFC3339))
+			req, err := http.NewRequest("POST", "https://"+files.Addr+webhooks, strings.NewReader(body))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			req.Header = eventHeader(fmt.Sprintf("turn-%d", turns))
+			res, err := agent.Do(req)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_ = res.Body.Close()
+			if res.StatusCode != 200 {
+				t.Errorf("turn: %d", res.StatusCode)
+				return
+			}
+		}
+	})
 	running.Go(func() { // the reads of the whole history must not get in the way either
 		for time.Now().Before(end) {
 			if _, err := send("GET", "/v1/status?provider=claude&account=account-1", ""); err != nil {
@@ -138,8 +175,8 @@ func TestRoutingUnderLoad(t *testing.T) {
 			t.Errorf("%s: p99 %v", q.target, p99)
 		}
 	}
-	t.Logf("pushes of 100: %v", pushes)
-	if slices.Min(pushes) < 5 {
-		t.Errorf("few pushes got through: %v", pushes)
+	t.Logf("pushes of 100: %v; turns: %d", pushes, turns)
+	if min(slices.Min(pushes), turns) < 5 {
+		t.Errorf("few pushes or turns got through: %v, %d", pushes, turns)
 	}
 }

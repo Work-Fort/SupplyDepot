@@ -2,7 +2,10 @@
 
 package domain
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // Times are milliseconds since the epoch, as allot's clients write them. 0
 // means not known.
@@ -53,6 +56,10 @@ type Message struct {
 	Tokens        Tokens
 	Account       string // as the machine names it; "" when not known
 	Machine       string // set by the store
+	Attribution   UsageAttribution
+	// Copy is set by the store on a response whose feed is counted ByTurn. It
+	// adds nothing to any sum.
+	Copy bool
 }
 
 // SourceLimit is the source of a reading that a provider's refusal implies.
@@ -80,18 +87,25 @@ type Limit struct {
 	At                   int64
 	RetryAt, ResetsAt    int64
 	Session, Model, Code string
+	Attribution          UsageAttribution
 }
 
 // Batch is what one machine sends in one push.
 type Batch struct {
-	Machine  string
+	Machine string
+	// Proven says that a certificate named the machine, not only the push.
+	Proven   bool
 	Messages []Message
 	Readings []Reading
 	Limits   []Limit
+	// Unproven are limits of accounts that the machine wasn't seen using. The
+	// store keeps them aside until it is.
+	Unproven []Limit
 }
 
-// Written counts the rows of a batch that were new.
-type Written struct{ Messages, Readings, Limits int }
+// Written counts the rows of a batch that were new. Limits includes those that
+// wait for proof, and Expired are the ones for which it is too late.
+type Written struct{ Messages, Readings, Limits, Expired int }
 
 // IngestCount counts each item of a push once: new, duplicate or refused.
 type IngestCount struct {
@@ -100,7 +114,7 @@ type IngestCount struct {
 }
 
 func (m Message) wellFormed() bool {
-	return m.Provider != "" && m.ID != "" && m.Project != "" && m.At >= 0 && m.At <= MaxTime
+	return m.Provider != "" && m.ID != "" && !strings.HasPrefix(m.ID, TurnMessagePrefix) && m.Project != "" && m.At >= 0 && m.At <= MaxTime
 }
 
 func (r Reading) wellFormed() bool {
@@ -112,21 +126,25 @@ func (l Limit) wellFormed() bool {
 		l.RetryAt >= 0 && l.RetryAt <= MaxTime && l.ResetsAt >= 0 && l.ResetsAt <= MaxTime
 }
 
-// WellFormed returns the items of b that can be stored, and how many can't.
+// WellFormed returns the items of b that can be stored, under their canonical
+// providers, and how many can't.
 func (b Batch) WellFormed() (Batch, int) {
-	kept := Batch{Machine: b.Machine}
+	kept := Batch{Machine: b.Machine, Proven: b.Proven}
 	for _, m := range b.Messages {
 		if m.wellFormed() {
+			m.Provider = CanonicalProvider(m.Provider)
 			kept.Messages = append(kept.Messages, m)
 		}
 	}
 	for _, r := range b.Readings {
 		if r.wellFormed() {
+			r.Provider = CanonicalProvider(r.Provider)
 			kept.Readings = append(kept.Readings, r)
 		}
 	}
 	for _, l := range b.Limits {
 		if l.wellFormed() {
+			l.Provider = CanonicalProvider(l.Provider)
 			kept.Limits = append(kept.Limits, l)
 		}
 	}
@@ -134,4 +152,6 @@ func (b Batch) WellFormed() (Batch, int) {
 }
 
 // Len counts the items of b.
-func (b Batch) Len() int { return len(b.Messages) + len(b.Readings) + len(b.Limits) }
+func (b Batch) Len() int {
+	return len(b.Messages) + len(b.Readings) + len(b.Limits) + len(b.Unproven)
+}

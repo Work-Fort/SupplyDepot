@@ -129,10 +129,12 @@ func TestBootstrapAdminsAreImportedOnce(t *testing.T) {
 func TestChangesUseTheIndex(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "x.db"))
 	for query, args := range map[string][]any{
-		"SELECT " + messageColumns + " FROM messages " + messagesAfter:                                                                                    {1},
-		"SELECT " + readingColumns + " FROM readings " + readingsAfter:                                                                                    {1},
-		"SELECT account FROM messages WHERE account <> '' AND provider = ? AND machine = ? AND session = ? AND at <= ? ORDER BY at DESC, id DESC LIMIT 1": {"p", "m", "s", 1},
-		"SELECT 1 FROM messages WHERE provider = ? AND project = ? AND account = ? AND session IS NOT NULL":                                               {"p", "x", "a"},
+		"SELECT " + messageColumns + " FROM messages " + messagesAfter: {1},
+		"SELECT " + readingColumns + " FROM readings " + readingsAfter: {1},
+		"SELECT account FROM messages WHERE account <> '' AND kind <> 'copy' AND provider = ? AND machine = ? AND session = ? AND at <= ? ORDER BY at DESC, id DESC LIMIT 1": {"p", "m", "s", 1},
+		"SELECT 1 FROM messages WHERE provider = ? AND project = ? AND account = ? AND session IS NOT NULL AND kind <> 'copy'":                                               {"p", "x", "a"},
+		"SELECT 1 FROM turns WHERE source = ? AND provider = ? AND account = ? AND received_at > ? AND finished_at > ?":                                                      {"m", "p", "a", 1, 1},
+		"DELETE FROM staged_limits WHERE expires_at <= ?": {1},
 	} {
 		var id, parent, unused int
 		var detail string

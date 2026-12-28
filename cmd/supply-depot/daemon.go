@@ -98,6 +98,8 @@ func runDaemon(ctx context.Context, cfg *config.Config) (err error) {
 		Access:   access,
 		Policies: app.NewPolicies(access),
 		Version:  Version,
+
+		WebhookKeys: cfg.WebhookKeys,
 	}
 	servers := []*http.Server{api.Server(cfg.Addr, httpapi.Bearer(tokens, access))}
 	if cfg.MTLS.Addr != "" {

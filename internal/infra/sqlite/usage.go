@@ -91,14 +91,29 @@ func (s *Store) Ingest(ctx context.Context, b domain.Batch, at int64) (w domain.
 	if err != nil {
 		return domain.Written{}, fmt.Errorf("store readings: %w", err)
 	}
-	w.Limits, err = insert(len(b.Limits), `INSERT INTO limits
-		(provider, account, at, machine, session, model, code, retry_at, resets_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, func(i int) []any {
-		l := &b.Limits[i]
-		return []any{l.Provider, l.Account, l.At, b.Machine, l.Session, l.Model, l.Code, l.RetryAt, l.ResetsAt}
-	})
+	w.Limits, err = insert(len(b.Limits), `INSERT INTO limits (`+limitColumns+`) VALUES (`+limitValues+`)
+		ON CONFLICT DO NOTHING`, func(i int) []any { return limitArgs(&b.Limits[i], b.Machine) })
 	if err != nil {
 		return domain.Written{}, fmt.Errorf("store limits: %w", err)
+	}
+	if err := dropExpired(ctx, tx, at); err != nil {
+		return domain.Written{}, err
+	}
+	staged, expired, err := stageLimits(ctx, tx, &b, at)
+	if err != nil {
+		return domain.Written{}, fmt.Errorf("store limits without proof: %w", err)
+	}
+	w.Limits, w.Expired = w.Limits+staged, expired
+	if b.Proven {
+		used := map[[2]string]bool{}
+		for i := range b.Messages {
+			used[[2]string{b.Messages[i].Provider, b.Messages[i].Account}] = true
+		}
+		for account := range used {
+			if err := release(ctx, tx, account[0], account[1], b.Machine); err != nil {
+				return domain.Written{}, fmt.Errorf("let limits through: %w", err)
+			}
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO machines (machine, last_push) VALUES (?, ?)
 		ON CONFLICT (machine) DO UPDATE SET last_push = excluded.last_push`, b.Machine, at); err != nil {
@@ -114,9 +129,7 @@ func ingestMessages(ctx context.Context, tx *sql.Tx, b domain.Batch, rev int64) 
 	if len(b.Messages) == 0 {
 		return 0, nil
 	}
-	insert, err := tx.PrepareContext(ctx, `INSERT INTO messages
-		(provider, id, at, project, session, model, family, input, output, cw5m, cw1h, cr, account, machine, rev)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`)
+	insert, err := tx.PrepareContext(ctx, insertMessage)
 	if err != nil {
 		return 0, err
 	}
@@ -132,9 +145,7 @@ func ingestMessages(ctx context.Context, tx *sql.Tx, b domain.Batch, rev int64) 
 	var again []*domain.Message
 	for i := range b.Messages {
 		m := &b.Messages[i]
-		res, err := insert.ExecContext(ctx, m.Provider, m.ID, m.At, m.Project, m.Session, m.Model, m.Family,
-			m.Tokens.Input, m.Tokens.Output, m.Tokens.CacheWrite5m, m.Tokens.CacheWrite1h, m.Tokens.CacheRead,
-			m.Account, b.Machine, rev)
+		res, err := insert.ExecContext(ctx, messageArgs(m, b.Machine, rev, kindOf(m))...)
 		if err != nil {
 			return 0, err
 		}
@@ -158,6 +169,18 @@ func ingestMessages(ctx context.Context, tx *sql.Tx, b domain.Batch, rev int64) 
 		} else if n > 0 {
 			corrected[m.Provider] = true
 		}
+		if m.Attribution == (domain.UsageAttribution{}) {
+			continue
+		}
+		kind := kindOf(m)
+		n, err := execCount(ctx, tx, attributeMessage,
+			append(attributionArgs(&m.Attribution), kind, rev, m.Provider, m.ID, b.Machine)...)
+		if err != nil {
+			return 0, err
+		}
+		if n > 0 && kind == kindCopy { // it may have counted until now
+			corrected[m.Provider] = true
+		}
 	}
 	for provider := range corrected {
 		if _, err := bump(ctx, tx, sharesCounter+provider); err != nil {
@@ -174,7 +197,7 @@ func ingestMessages(ctx context.Context, tx *sql.Tx, b domain.Batch, rev int64) 
 // HasUsage implements domain.UsageStore.
 func (s *Store) HasUsage(ctx context.Context, provider, account, machine string) (ok bool, err error) {
 	err = s.read.QueryRowContext(ctx,
-		"SELECT EXISTS (SELECT 1 FROM messages WHERE provider = ? AND account = ? AND machine = ?)",
+		"SELECT EXISTS (SELECT 1 FROM messages WHERE provider = ? AND account = ? AND machine = ? AND kind <> 'turn')",
 		provider, account, machine).Scan(&ok)
 	return ok, err
 }
@@ -232,12 +255,13 @@ func (s *Store) KeyNamed(ctx context.Context, hash string) (name string, err err
 	return name, err
 }
 
-const messageColumns = `seq, provider, id, at, project, session, model, family, input, output, cw5m, cw1h, cr, account, machine`
+const messageColumns = `seq, provider, id, at, project, session, model, family, input, output, cw5m, cw1h, cr, account, machine, kind = 'copy', ` + attributionColumns
 
 func scanMessage(rows *sql.Rows) (m domain.StoredMessage, err error) {
-	t := &m.Tokens
+	t, a := &m.Tokens, &m.Attribution
 	err = rows.Scan(&m.Seq, &m.Provider, &m.ID, &m.At, &m.Project, &m.Session, &m.Model, &m.Family,
-		&t.Input, &t.Output, &t.CacheWrite5m, &t.CacheWrite1h, &t.CacheRead, &m.Account, &m.Machine)
+		&t.Input, &t.Output, &t.CacheWrite5m, &t.CacheWrite1h, &t.CacheRead, &m.Account, &m.Machine, &m.Copy,
+		&a.AgentID, &a.Runtime, &a.Flow.TeamID, &a.Flow.ProjectID, &a.Flow.InstanceID, &a.WorkItemID, &a.WorkerRunID, &a.TurnID)
 	return m, err
 }
 
@@ -321,7 +345,7 @@ func (s *Store) Snapshot(ctx context.Context, messagesSince, readingsSince int64
 		snap.Accounts = append(snap.Accounts, a)
 		return err
 	}, `SELECT provider, account, IFNULL(min(CASE WHEN session IS NOT NULL THEN max(at, 1) END), 0), max(at)
-		FROM messages WHERE account <> '' GROUP BY provider, account`)
+		FROM messages WHERE account <> '' AND kind <> 'copy' GROUP BY provider, account`)
 	if err != nil {
 		return nil, err
 	}
@@ -354,7 +378,7 @@ func (s *Store) Snapshot(ctx context.Context, messagesSince, readingsSince int64
 
 // SessionAccount implements domain.UsageStore.
 func (s *Store) SessionAccount(ctx context.Context, provider string, key domain.SessionKey, at int64) (account string, after bool, err error) {
-	const from = "SELECT account FROM messages WHERE account <> '' AND provider = ? AND machine = ? AND session = ? AND at "
+	const from = "SELECT account FROM messages WHERE account <> '' AND kind <> 'copy' AND provider = ? AND machine = ? AND session = ? AND at "
 	for _, query := range []string{from + "<= ? ORDER BY at DESC, id DESC LIMIT 1", from + "> ? ORDER BY at, id LIMIT 1"} {
 		err = s.read.QueryRowContext(ctx, query, provider, key.Machine, key.Session, at).Scan(&account)
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -369,7 +393,7 @@ func (s *Store) SessionAccount(ctx context.Context, provider string, key domain.
 func (s *Store) ProjectUsed(ctx context.Context, provider, project string, accounts []string) (used bool, err error) {
 	for _, account := range accounts {
 		err = s.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages
-			WHERE provider = ? AND project = ? AND account = ? AND session IS NOT NULL)`, provider, project, account).Scan(&used)
+			WHERE provider = ? AND project = ? AND account = ? AND session IS NOT NULL AND kind <> 'copy')`, provider, project, account).Scan(&used)
 		if used || err != nil {
 			break
 		}
@@ -385,7 +409,7 @@ func (s *Store) EachMessage(ctx context.Context, provider string, f func(*domain
 			f(&m.Message)
 		}
 		return err
-	}, "SELECT "+messageColumns+" FROM messages WHERE provider = ? AND session IS NOT NULL ORDER BY machine, session, at, id", provider)
+	}, "SELECT "+messageColumns+" FROM messages WHERE provider = ? AND session IS NOT NULL AND kind <> 'copy' ORDER BY machine, session, at, id", provider)
 }
 
 // TokenTotals implements domain.UsageStore.
@@ -400,7 +424,7 @@ func (s *Store) TokenTotals(ctx context.Context, provider string, f func(account
 		}
 		return err
 	}, `SELECT account, project, IFNULL(model, ''), sum(input), sum(output), sum(cw5m), sum(cw1h), sum(cr), max(at)
-		FROM messages WHERE provider = ? GROUP BY 1, 2, 3`, provider)
+		FROM messages WHERE provider = ? AND kind <> 'copy' GROUP BY 1, 2, 3`, provider)
 }
 
 // SaveMemory implements domain.UsageStore.

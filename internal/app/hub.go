@@ -79,7 +79,10 @@ func (h *Hub) Run(ctx context.Context) {
 
 // Ingest stores what is well-formed of a push that names its machine, and
 // counts the rest as refused. A machine can only report limits of accounts
-// that it pushes usage for, in this push or an earlier one.
+// that it is known to use: by its responses, in this push or an earlier one, or
+// else by its turns. The latter takes a certificate, since anyone with an
+// access key can name any machine. A limit can come before either does; it then
+// waits for it.
 func (h *Hub) Ingest(ctx context.Context, b domain.Batch) (domain.IngestCount, error) {
 	kept, refused := b.WellFormed()
 	count := domain.IngestCount{Refused: refused}
@@ -98,9 +101,12 @@ func (h *Hub) Ingest(ctx context.Context, b domain.Batch) (domain.IngestCount, e
 			}
 			own[key] = uses
 		}
-		if uses {
+		switch {
+		case uses:
 			limits = append(limits, l)
-		} else {
+		case b.Proven:
+			kept.Unproven = append(kept.Unproven, l)
+		default:
 			count.Refused++
 		}
 	}
@@ -110,8 +116,20 @@ func (h *Hub) Ingest(ctx context.Context, b domain.Batch) (domain.IngestCount, e
 		return count, fmt.Errorf("%w: %w", ErrStore, err)
 	}
 	count.Written = written
-	count.Duplicates = kept.Len() - written.Messages - written.Readings - written.Limits
+	count.Refused += written.Expired
+	count.Duplicates = kept.Len() - written.Messages - written.Readings - written.Limits - written.Expired
 	return count, nil
+}
+
+// Turn stores a finished turn, and reports whether it is new. Its Source is the
+// sender by its certificate.
+func (h *Hub) Turn(ctx context.Context, t domain.Turn) (bool, error) {
+	t.Provider = domain.CanonicalProvider(t.Provider)
+	added, err := h.store.RecordTurn(ctx, t, h.now().UnixMilli())
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", ErrStore, err)
+	}
+	return added, nil
 }
 
 // view is what one question is answered from, all of one moment.
