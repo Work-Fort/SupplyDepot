@@ -29,11 +29,15 @@ const statusHeadless = 267
 type Authenticator func(*http.Request) (domain.Principal, error)
 
 // Bearer authenticates by "Authorization: Bearer <JWT>". A nil verifier
-// refuses every token.
-func Bearer(verifier domain.TokenVerifier) Authenticator {
+// refuses every token. Access keys, which start with alk_, are access's to
+// check; a nil access knows none.
+func Bearer(verifier domain.TokenVerifier, access *app.Access) Authenticator {
 	return func(r *http.Request) (domain.Principal, error) {
 		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		token = strings.TrimSpace(token)
+		if access != nil && strings.EqualFold(scheme, "Bearer") && app.IsKey(token) {
+			return access.Key(r.Context(), token)
+		}
 		if verifier == nil || !strings.EqualFold(scheme, "Bearer") || token == "" {
 			return domain.Principal{}, domain.ErrUnauthenticated
 		}
@@ -45,6 +49,8 @@ func Bearer(verifier domain.TokenVerifier) Authenticator {
 type API struct {
 	Health  *app.Health
 	Metrics *Metrics
+	Hub     *app.Hub
+	Access  *app.Access
 	Version string
 }
 
@@ -53,12 +59,13 @@ type API struct {
 // under /v1/ does.
 func (a *API) Server(addr string, auth Authenticator) *http.Server {
 	v1 := http.NewServeMux() // the authenticated operations go here
+	a.hubRoutes(v1)
 	v1.HandleFunc("/", notFound)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", a.health)
 	mux.HandleFunc("GET /ui/health", a.manifest)
-	mux.Handle("GET /metrics", a.Metrics.handler())
+	mux.Handle("GET /metrics", a.metrics(auth))
 	mux.Handle("/v1/", authenticated(auth, v1))
 	mux.HandleFunc("/", notFound)
 
@@ -84,6 +91,8 @@ func authenticated(auth Authenticator, next http.Handler) http.Handler {
 		case errors.Is(err, domain.ErrUnauthenticated):
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeError(w, http.StatusUnauthorized, err.Error())
+		case errors.Is(err, app.ErrStore):
+			fail(w, err)
 		default:
 			slog.Error("authentication failed", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal error")

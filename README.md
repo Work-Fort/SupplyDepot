@@ -2,7 +2,7 @@
 
 WorkFort Supply Depot is the Go backend for quota, usage and account selection. It replaces `allot-hub`.
 
-This version is the foundation: storage, authentication, health, discovery and metrics. The quota API comes next.
+It answers `allot-hub`'s routes (`workfort.allot.v1`) as `allot-hub` 0.38 does, so its clients need no change.
 
 ## Run it
 
@@ -20,17 +20,40 @@ The container image is `ghcr.io/work-fort/supply-depot`. It keeps its database i
 |---|---|---|
 | `GET /v1/health` | no | `200 {"ok":true}`, or `503` when the database doesn't answer |
 | `GET /ui/health` | no | a `workfort.common.v1.ServiceManifest` for Pylon: `267` (up, no UI) or `503` |
-| `GET /metrics` | no | Prometheus metrics |
-| anything else under `/v1/` | yes | `401` without a valid sign-in |
+| `GET /metrics` | no | Prometheus metrics; each pool's series only for a caller who may read the pools |
+| `POST /v1/ingest` | yes | stores a machine's messages, readings and limits; there is no separate route for readings |
+| `GET /v1/pools` | yes | what is left in each account, and which to use |
+| `GET /v1/status?provider=&account=` | yes | an account's use by window and project, `allTime` totals included |
+| `GET /v1/budget?provider=&account=` | yes | whether work may start; also takes `project`, `priority` and `group` |
+| `POST /v1/select` | yes | candidate accounts, best first |
+| anything else under `/v1/` | yes | `401` without a valid sign-in, else `404` |
 
-A sign-in is one of these, each on its own listener:
+Health, budgets and selections never read the whole history. Recent usage is kept in memory, and each question first
+reads what was pushed since the last one. Only `/v1/status` adds up everything there is.
 
-- **A client certificate** (`--mtls-addr`). It must chain to `--mtls-client-ca` and have the DNS name
+A sign-in is one of these:
+
+- **An access key** (`--bind`, `--port`), sent as `Authorization: Bearer alk_…`. It may do everything.
+
+- **A client certificate** (`--mtls-addr`), which may do what the policy says: `usage:push`, `usage:read`,
+  `readings:push` or `*`. Without a policy that is nothing. It must chain to `--mtls-client-ca` and have the DNS name
   `<name>.<mtls-san-suffix>`; the caller is then `mtls:<name>`. The common name is not used. This listener needs a
   certificate for every request, health included. Renewed certificate files are picked up without a restart.
 - **An OIDC access token** (`--bind`, `--port`), sent as `Authorization: Bearer <JWT>` and signed with RS256 or ES256. The
-  caller is `user:<sub>`. Keys are fetched in the background. While they are missing the answer is `503` with
+  caller is `user:<sub>`, who may read `/v1/pools` only. Keys are fetched in the background. While they are missing the answer is `503` with
   `Retry-After: 1`. This listener speaks plain HTTP, so put a TLS proxy in front of it.
+
+A super admin may do everything with either of the last two.
+
+## Moving from allot-hub
+
+```sh
+allot hub backup hub.db
+supply-depot import-hub hub.db --db /data/supply-depot.db
+```
+
+This copies usage, access keys, budgets, the policy and the other settings of an `allot-hub` 0.38 database into an empty
+one. Do it while the service is stopped. It is also the only way to set keys, budgets and the policy so far.
 
 ## Settings
 
@@ -57,7 +80,11 @@ has no effect.
 
 ## Development
 
-`mise run ci` runs what CI runs: `lint`, `test` (with the race detector) and `build:release`.
+`mise run ci` runs what CI runs: `lint`, `test` (with the race detector, and a load test without it) and
+`build:release`.
+
+`TestParity` replays what a real `allot-hub` was asked and wants the same answers. `test/parity/record.py` records more
+of these fixtures, all from made-up usage. `SUPPLY_DEPOT_PARITY=DIR` runs the test on the ones in `DIR` instead.
 
 - `internal/domain`: types and ports; imports nothing else from here
 - `internal/app`: use cases, written against the ports

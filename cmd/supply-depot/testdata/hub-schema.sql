@@ -1,0 +1,23 @@
+-- The tables of an allot 0.38 hub database (schema 17), made empty, for TestImportHub.
+CREATE TABLE share_windows(provider TEXT NOT NULL, account TEXT NOT NULL, window TEXT NOT NULL, start INTEGER NOT NULL, PRIMARY KEY(provider, account, window));
+CREATE TABLE shares(provider TEXT NOT NULL, account TEXT NOT NULL, window TEXT NOT NULL, project TEXT NOT NULL, percent REAL NOT NULL, PRIMARY KEY(provider, account, window, project));
+CREATE TABLE share_units(provider TEXT NOT NULL, account TEXT NOT NULL, window TEXT NOT NULL, project TEXT NOT NULL, family TEXT NOT NULL, units REAL NOT NULL, PRIMARY KEY(provider, account, window, project, family));
+CREATE TABLE files(path TEXT PRIMARY KEY, size INTEGER, offset INTEGER, provider TEXT NOT NULL DEFAULT 'claude');
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE "messages"(provider TEXT NOT NULL, id TEXT NOT NULL, ts INTEGER NOT NULL, project TEXT NOT NULL, session TEXT, model TEXT, family TEXT, input INTEGER, output INTEGER, cw5m INTEGER, cw1h INTEGER, cr INTEGER, account TEXT, machine TEXT, provisional_folder TEXT, PRIMARY KEY(provider, id));
+CREATE INDEX messages_provider_ts ON messages(provider, ts);
+CREATE INDEX messages_project_ts ON messages(project, ts);
+CREATE TABLE "session_accounts"(provider TEXT NOT NULL, session TEXT NOT NULL, account TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(provider, session, account));
+CREATE TABLE "notified"(provider TEXT NOT NULL, project TEXT, window TEXT, resets_at INTEGER, level INTEGER, PRIMARY KEY(provider, project, window, resets_at, level));
+CREATE TABLE "projects"(provider TEXT NOT NULL, key TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(provider, key));
+CREATE TABLE seat_history(provider TEXT NOT NULL, since INTEGER NOT NULL, account TEXT NOT NULL, PRIMARY KEY(provider, since));
+CREATE TABLE project_keys(path TEXT PRIMARY KEY, key TEXT NOT NULL);
+CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE machines(machine TEXT PRIMARY KEY, last_push INTEGER NOT NULL);
+CREATE TABLE hub_keys(name TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, revoked INTEGER);
+CREATE TABLE "readings"(provider TEXT NOT NULL, machine TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL, source TEXT NOT NULL, window TEXT NOT NULL, percent REAL NOT NULL, resets_at INTEGER, session TEXT, account TEXT NOT NULL DEFAULT '', PRIMARY KEY(provider, machine, account, ts, source, window));
+CREATE INDEX readings_window_ts ON readings(provider, window, ts);
+CREATE INDEX messages_provisional ON messages(provider, provisional_folder) WHERE provisional_folder IS NOT NULL;
+CREATE TABLE limits(provider TEXT NOT NULL, machine TEXT NOT NULL, account TEXT NOT NULL, ts INTEGER NOT NULL, session TEXT NOT NULL, model TEXT NOT NULL, code TEXT NOT NULL, retry_at INTEGER NOT NULL, resets_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(provider, account, ts, machine, session, model, code));
+CREATE INDEX messages_account_ts ON messages(provider, account, ts);
+PRAGMA user_version = 17;

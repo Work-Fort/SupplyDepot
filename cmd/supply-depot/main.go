@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -13,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Work-Fort/SupplyDepot/internal/config"
+	"github.com/Work-Fort/SupplyDepot/internal/infra/sqlite"
 )
 
 // Version is set at link time.
@@ -49,6 +51,31 @@ func rootCommand() *cobra.Command {
 		},
 	}
 	config.AddFlags(daemon.Flags())
-	root.AddCommand(daemon)
+	importHub := &cobra.Command{
+		Use:   "import-hub FILE",
+		Short: "Copy an allot-hub database into an empty Supply Depot one",
+		Long: "Copy the usage, access keys, settings and policy of an allot-hub database into an empty\n" +
+			"Supply Depot one. The hub's file is only read; use a backup (allot hub backup) of one in use.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			cfg, err := config.Load(cmd.Flags())
+			if err != nil {
+				return err
+			}
+			store, err := sqlite.Open(cmd.Context(), cfg.DB)
+			if err != nil {
+				return err
+			}
+			defer func() { err = errors.Join(err, store.Close()) }()
+			n, err := store.ImportHub(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Imported %d responses.\n", n)
+			return err
+		},
+	}
+	config.AddFlags(importHub.Flags())
+	root.AddCommand(daemon, importHub)
 	return root
 }
