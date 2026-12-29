@@ -55,6 +55,13 @@ func TestUI(t *testing.T) {
 		body, keep string
 	}{
 		{nil, "/ui/health", 267, `"route":"/quotas"`, "no-store"},
+		{nil, "/ui/health", 267, `"commands_path":"/v1/commands"`, "no-store"},
+		{nil, "/ui/health", 267, `"icon":"gauge"`, "no-store"},
+		{files, "/ui/health", 200, `"commands_path":"/v1/commands"`, "no-store"},
+		{files, "/ui/health", 200, `"entity_prefixes":[]`, "no-store"},
+		{files, "/ui/health", 200, `"icon":"gauge"`, "no-store"},
+		{nil, "/v1/commands", 401, "unauthenticated", "no-store"},
+		{files, "/v1/commands", 401, "unauthenticated", "no-store"},
 		{fstest.MapFS{}, "/ui/health", 267, `"status":"ok"`, "no-store"},
 		{nil, "/ui/remoteEntry.js", 404, "not found", "no-store"},
 		{files, "/ui/health", 200, `"ui_hash":"` + uiHash(files) + `"`, "no-store"},

@@ -137,6 +137,7 @@ func TestEveryRouteNeedsItsCapability(t *testing.T) {
 		{"push usage and limits", "POST", "/v1/ingest", func(who string) any { return push(who, limits) }, []domain.Capability{domain.CapPush}},
 		{"push as another", "POST", "/v1/ingest", func(string) any { return with(limits, obj{"machine": "another"}) }, nil},
 		{"pools", "GET", "/v1/pools", nil, []domain.Capability{domain.CapPools, domain.CapRead}},
+		{"quotas command", "GET", "/v1/commands/quotas", nil, []domain.Capability{domain.CapPools, domain.CapRead}},
 		{"status", "GET", "/v1/status?provider=claude&account=kim", nil, []domain.Capability{domain.CapRead}},
 		{"budget", "GET", "/v1/budget?provider=claude&account=kim", nil, []domain.Capability{domain.CapRead}},
 		{"select", "POST", "/v1/select", func(string) any { return obj{"candidates": []obj{with(plan, obj{"id": "a"})}} }, []domain.Capability{domain.CapRead}},
@@ -153,6 +154,7 @@ func TestEveryRouteNeedsItsCapability(t *testing.T) {
 	}
 	check := func(who, when string, has domain.Capability) {
 		t.Helper()
+		f.want(200, who, "GET", "/v1/commands", nil) // any caller's
 		for _, r := range routes {
 			var body any
 			if r.body != nil {
@@ -187,8 +189,10 @@ func TestEveryRouteNeedsItsCapability(t *testing.T) {
 		f.want(403, "key", "GET", shared+path, nil)
 	}
 	f.want(403, "key", "PUT", shared, draft)
-	if res, body := get(t, http.DefaultClient, f.bearer+shared, ""); res.StatusCode != 401 {
-		t.Errorf("nobody: %d %s", res.StatusCode, body)
+	for _, path := range []string{shared, "/v1/commands", "/v1/commands/quotas"} {
+		if res, body := get(t, http.DefaultClient, f.bearer+path, ""); res.StatusCode != 401 {
+			t.Errorf("nobody: %s: %d %s", path, res.StatusCode, body)
+		}
 	}
 }
 

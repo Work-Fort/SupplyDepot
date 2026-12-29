@@ -3,7 +3,7 @@ module github.com/Work-Fort/SupplyDepot
 go 1.26.0
 
 require (
-	github.com/Work-Fort/Proto v0.115.0
+	github.com/Work-Fort/Proto v0.137.0
 	github.com/go-jose/go-jose/v4 v4.1.8
 	github.com/pressly/goose/v3 v3.27.0
 	github.com/prometheus/client_golang v1.23.2
