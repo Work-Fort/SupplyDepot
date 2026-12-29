@@ -71,6 +71,7 @@ func (a *API) Server(addr string, auth Authenticator) *http.Server {
 	a.hubRoutes(v1)
 	a.policyRoutes(v1)
 	a.reportRoutes(v1)
+	a.commandRoutes(v1)
 	v1.HandleFunc("/", notFound)
 
 	mux := http.NewServeMux()
@@ -137,6 +138,8 @@ func (a *API) manifest(w http.ResponseWriter, r *http.Request, hash string) {
 		Version:             &a.Version,
 		Status:              &status,
 		UiHash:              uiHash,
+		CommandsPath:        proto.String(commandsPath),
+		Icon:                "gauge",
 		Capabilities:        []string{policyContract},
 		CapabilityBasePaths: map[string]string{policyContract: policyBase},
 	})
@@ -165,8 +168,13 @@ func write(w http.ResponseWriter, code int, m proto.Message) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	send(w, code, "no-store", compact.Bytes())
+}
+
+// send answers with JSON that caches keep as keep says.
+func send(w http.ResponseWriter, code int, keep string, body []byte) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", keep)
 	w.WriteHeader(code)
-	_, _ = w.Write(compact.Bytes()) // the caller may be gone
+	_, _ = w.Write(body) // the caller may be gone
 }

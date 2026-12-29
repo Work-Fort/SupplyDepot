@@ -214,8 +214,5 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_, _ = w.Write(body.Bytes()) // the caller may be gone
+	send(w, code, "no-store", body.Bytes())
 }

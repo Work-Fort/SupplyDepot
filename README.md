@@ -30,6 +30,8 @@ The container image is `ghcr.io/work-fort/supply-depot`. It keeps its database i
 | `GET /v1/budget?provider=&account=` | yes | whether work may start; also takes `project`, `priority` and `group` |
 | `POST /v1/select` | yes | candidate accounts, best first; one at its limit or with a window used up is held at every priority |
 | `GET /v1/reports/usage` | yes | [who used what](#usage-reports), by team, project, board, run, agent, account, model or time |
+| `GET /v1/commands` | yes | the slash commands that Scope offers, as a `workfort.common.v1.SlashCommandManifest`; any caller may read it |
+| `GET /v1/commands/quotas` | yes | the answer to `/quotas`: the pools as Markdown and as meters, in at most 32 KiB; pools that don't fit are counted |
 | `/v1/policy/shared` | yes | the policy, as `workfort.policy.v1`: read, replace, validate, evaluate, revisions and rollback |
 | anything else under `/v1/` | yes | `401` without a valid sign-in, else `404` |
 
@@ -74,7 +76,7 @@ only access keys and super admins may do anything.
 | `usage:push` | `POST /v1/ingest` and `/v1/webhooks/adjutant`; with a certificate or a user's token only as its own machine |
 | `readings:push` | plan readings in a push, besides `usage:push` |
 | `limits:push` | [trusted limits](#trusted-limits) in a push, and nothing else; doesn't need `usage:push` |
-| `pools:read` | `GET /v1/pools` and each pool's metrics |
+| `pools:read` | `GET /v1/pools`, `GET /v1/commands/quotas` and each pool's metrics |
 | `usage:read` | `/v1/status`, `/v1/budget`, `/v1/select`, everyone's usage reports, and `pools:read` |
 | `reports:read` | `/v1/reports/usage`, but only of the caller's own Hive teams, and for an agent what it sent with its own certificate |
 | `policy:read` | reading and evaluating the policy |
