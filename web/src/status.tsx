@@ -1,36 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 // Two things can be wrong with what is on screen, and they are told apart: the
-// service can't be reached (Connection), or it can, but has heard nothing new
-// from the machines (the "Stale" badges of the views).
+// service can't be reached (Connection and Unreachable), or it can, but has heard
+// nothing new from the machines (the "Stale" badges of the views).
 import { Show } from 'solid-js';
 import { clock } from './format';
 import type { Answer } from './query';
 
-export function Connection(props: { answer: Answer<unknown>; reload: () => void; retries?: boolean }) {
-  const lost = () => props.answer.error?.unreachable === true;
+const lost = (answer: Answer<unknown>) => answer.error?.unreachable === true;
+
+/** The state of the connection, for the head of the page. */
+export function Connection(props: { answer: Answer<unknown> | undefined }) {
   return (
-    <>
-      <div class="depot-row">
-        <Show when={props.answer.at > 0 || lost()}>
-          <void-status-dot status={lost() ? 'offline' : 'online'} aria-label={lost() ? 'Disconnected' : 'Connected'} />
-          <span class="depot-muted">{lost() ? 'Disconnected' : `Received ${clock(props.answer.at)}`}</span>
-        </Show>
-        <void-button size="sm" variant="ghost" disabled={props.answer.loading} onClick={() => props.reload()}>
-          Refresh
-        </void-button>
-      </div>
-      <Show when={lost()}>
-        <void-alert color="error" data-kind="connection">
-          <void-alert-title>Supply Depot can't be reached</void-alert-title>
-          <void-alert-description>
-            {props.answer.data === undefined
-              ? 'There is nothing to show yet.'
-              : `This is what it said at ${clock(props.answer.at)}. It may have changed since.`}
-            {props.retries ? ' Trying again by itself.' : ''} ({props.answer.error!.message})
-          </void-alert-description>
-        </void-alert>
-      </Show>
-    </>
+    <Show when={props.answer && (props.answer.at > 0 || lost(props.answer)) && props.answer}>
+      {(answer) => (
+        <span class="depot-connection depot-muted">
+          <void-status-dot status={lost(answer()) ? 'offline' : 'online'} aria-label={lost(answer()) ? 'Disconnected' : 'Connected'} />
+          <span>{lost(answer()) ? 'Disconnected' : `Updated ${clock(answer().at)}`}</span>
+        </span>
+      )}
+    </Show>
+  );
+}
+
+/** Says that the service can't be reached, and how old what is shown is. */
+export function Unreachable(props: { answer: Answer<unknown>; retries?: boolean }) {
+  return (
+    <Show when={lost(props.answer)}>
+      <void-alert color="error" data-kind="connection">
+        <void-alert-title>Can't reach Supply Depot</void-alert-title>
+        <void-alert-description>
+          {props.answer.data === undefined
+            ? 'No quota data is loaded yet.'
+            : `Showing data from ${clock(props.answer.at)}. It may be out of date.${props.retries ? ' Retrying automatically.' : ''}`}
+        </void-alert-description>
+      </void-alert>
+    </Show>
   );
 }
 
@@ -40,7 +44,7 @@ export function Refusal(props: { answer: Answer<unknown>; forbidden: string }) {
   return (
     <Show when={error()}>
       <void-alert color="warning" data-kind="refusal">
-        <void-alert-title>{error()!.status === 403 ? 'No permission' : error()!.status === 401 ? 'Not signed in' : 'Not possible'}</void-alert-title>
+        <void-alert-title>{error()!.status === 403 ? 'No permission' : error()!.status === 401 ? 'Sign in required' : 'Request failed'}</void-alert-title>
         <void-alert-description>{error()!.status === 403 ? props.forbidden : error()!.message}</void-alert-description>
       </void-alert>
     </Show>

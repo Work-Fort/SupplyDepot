@@ -11,12 +11,11 @@ export interface Nav {
 export const NavContext = createContext<Nav>();
 
 /** A link in the UI: a real address, so that it opens in a new tab too. */
-export function Link(props: { to: Place; current?: boolean; title?: string; children: JSX.Element }) {
+export function Link(props: { to: Place; current?: boolean; children: JSX.Element }) {
   const nav = useContext(NavContext);
   return (
     <a
       href={nav.href(props.to)}
-      title={props.title}
       aria-current={props.current ? 'page' : undefined}
       onClick={(e: MouseEvent) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ListPoolsResponse, QuotaPool, QuotaWindow } from '@workfort/proto';
-import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { Client } from './client';
 import { count, moment, span, UNKNOWN } from './format';
 import { Link } from './nav';
-import { createQuery } from './query';
+import { createQuery, type Answer } from './query';
 import { START } from './route';
-import { Connection, Refusal } from './status';
+import { Refusal, Unreachable } from './status';
+import { Toolbar } from './toolbar';
 
 const POLL = 30_000;
 /** Cards drawn at first; "Show more" draws as many again. */
@@ -20,8 +21,9 @@ const ZONES = [
 
 const usedColor = (used: number) => (used >= 90 ? 'error' : used >= 70 ? 'warning' : 'success');
 
-export function Pools(props: { client: Client }) {
+export function Pools(props: { client: Client; onAnswer: (answer: Answer<unknown>) => void }) {
   const { answer, reload } = createQuery(() => 'pools', (_, signal) => props.client.pools(signal), POLL);
+  createEffect(answer, (a) => props.onAnswer(a));
   const [search, setSearch] = createSignal('');
   const [shown, setShown] = createSignal(PAGE);
   // Ages go on while the service can't be reached.
@@ -39,16 +41,34 @@ export function Pools(props: { client: Client }) {
     });
   });
 
+  const find = (text: string) => {
+    setSearch(text);
+    setShown(PAGE);
+  };
   const onSearch = (el: HTMLElement) =>
-    el.addEventListener('void-input', (e) => {
-      setSearch((e as CustomEvent<{ value: string }>).detail.value);
-      setShown(PAGE);
-    });
+    el.addEventListener('void-input', (e) => find((e as CustomEvent<{ value: string }>).detail.value));
 
   return (
     <void-section role="region" aria-label="Pools">
-      <Connection answer={answer()} reload={reload} retries />
-      <Refusal answer={answer()} forbidden="You may not see the pools. Someone who edits the policy can give you pools:read." />
+      <Toolbar
+        actions={[
+          { id: 'refresh', label: 'Refresh', run: reload },
+          { id: 'clear', label: 'Clear search', run: () => find(''), disabled: search() === '' },
+        ]}
+      >
+        <Show when={answer().data?.pools.length}>
+          {(total) => (
+            <>
+              <void-input type="search" size="sm" placeholder="Search accounts" aria-label="Search accounts" value={search()} ref={onSearch} />
+              <span class="depot-muted" role="status">
+                {total() === 1 && found().length === 1 ? '1 pool' : `${found().length} of ${total()} pools`}
+              </span>
+            </>
+          )}
+        </Show>
+      </Toolbar>
+      <Unreachable answer={answer()} retries />
+      <Refusal answer={answer()} forbidden="You don't have permission to view pools. Ask an admin for pools:read." />
       <Show when={!answer().data && answer().loading && !answer().error}>
         <void-card-grid aria-busy="true">
           <void-skeleton shape="rectangular" class="depot-skeleton" />
@@ -57,20 +77,39 @@ export function Pools(props: { client: Client }) {
       </Show>
       <Show when={answer().data}>
         {(data) => (
-          <Show when={data().pools.length > 0} fallback={<p class="depot-muted">No account has reported its quota yet.</p>}>
-            <div class="depot-row">
-              <void-input type="search" size="sm" placeholder="Find an account" aria-label="Find an account" value={search()} ref={onSearch} />
-              <span class="depot-muted" role="status">
-                {found().length} of {data().pools.length} pools
-              </span>
-            </div>
+          <Show
+            when={found().length > 0}
+            fallback={
+              <Show
+                when={data().pools.length > 0}
+                fallback={
+                  <void-empty bordered>
+                    <h3>No pools yet</h3>
+                    <p>Accounts appear here after they report quota usage.</p>
+                  </void-empty>
+                }
+              >
+                <void-empty bordered>
+                  <h3>No matching pools</h3>
+                  <p>Try a different provider or account name.</p>
+                  <void-actions>
+                    <void-button size="sm" onClick={() => find('')}>
+                      Clear search
+                    </void-button>
+                  </void-actions>
+                </void-empty>
+              </Show>
+            }
+          >
             <void-card-grid>
               <For each={found().slice(0, shown())} keyed={(p: QuotaPool) => p.id}>
                 {(pool) => <Pool pool={pool()} data={data()} now={serverNow(data())} />}
               </For>
             </void-card-grid>
             <Show when={found().length > shown()}>
-              <void-button onClick={() => setShown(shown() + PAGE)}>Show more</void-button>
+              <void-actions justify="center">
+                <void-button onClick={() => setShown(shown() + PAGE)}>Show more</void-button>
+              </void-actions>
             </Show>
           </Show>
         )}
@@ -85,7 +124,7 @@ function Pool(props: { pool: QuotaPool; data: ListPoolsResponse; now: number }) 
   // A reading that was fresh gets stale on screen too, without a new answer.
   const fresh = () => pool().fresh && age() <= Number(props.data.freshForSeconds) * 1000;
   const estimated = () => pool().windows.some((w) => w.estimated);
-  const tightest = () => pool().windows.find((w) => w.window === pool().tightest)?.label || pool().tightest || 'the tightest window';
+  const tightest = () => pool().windows.find((w) => w.window === pool().tightest)?.label || pool().tightest;
   const title = () => `${pool().provider} / ${pool().account}`;
   return (
     <void-card data-pool={pool().id} data-fresh={String(fresh())}>
@@ -94,9 +133,9 @@ function Pool(props: { pool: QuotaPool; data: ListPoolsResponse; now: number }) 
         <void-card-description>{pool().provider}</void-card-description>
       </void-card-header>
       <void-card-body>
-        <div class="depot-row">
-          <void-badge size="sm" variant="outline" color={fresh() ? 'success' : 'warning'} title={`Last reading ${moment(Number(pool().updatedAt))}`}>
-            {fresh() ? 'Fresh' : 'Stale'} · read {span(age())} ago
+        <void-cluster>
+          <void-badge size="sm" variant="outline" color={fresh() ? 'success' : 'warning'} title={`Last updated ${moment(Number(pool().updatedAt))}`}>
+            {fresh() ? 'Fresh' : 'Stale'} · {span(age())} ago
           </void-badge>
           <Show when={pool().limited}>
             <void-badge size="sm" color="error">
@@ -110,13 +149,13 @@ function Pool(props: { pool: QuotaPool; data: ListPoolsResponse; now: number }) 
             </void-badge>
           </Show>
           <Show when={estimated()}>
-            <void-badge size="sm" title="Tokens against a cap that was set here, not the provider's word">
+            <void-badge size="sm" title="Estimated from a configured token cap">
               Estimated
             </void-badge>
           </Show>
-        </div>
-        <Show when={pool().headroom !== undefined} fallback={<p class="depot-muted">How much is left isn't known.</p>}>
-          <div class="depot-gauge">
+        </void-cluster>
+        <div class="depot-gauge">
+          <Show when={pool().headroom !== undefined} fallback={<span class="depot-muted">Headroom unknown</span>}>
             <void-gauge
               prop:value={Math.round(pool().headroom!)}
               prop:zones={ZONES}
@@ -126,9 +165,11 @@ function Pool(props: { pool: QuotaPool; data: ListPoolsResponse; now: number }) 
               unit-inline
               aria-label={`${title()}: ${Math.round(pool().headroom!)}% left`}
             />
-            <span class="depot-muted">left in {tightest()}</span>
-          </div>
-        </Show>
+            <Show when={tightest()}>
+              <span class="depot-muted">left in {tightest()}</span>
+            </Show>
+          </Show>
+        </div>
         <For each={pool().windows} keyed={(w: QuotaWindow) => w.window}>
           {(w) => <Window window={w()} now={props.now} />}
         </For>
@@ -140,7 +181,7 @@ function Pool(props: { pool: QuotaPool; data: ListPoolsResponse; now: number }) 
             report: { ...START, steps: [{ filter: 'account', value: pool().account, provider: pool().provider }] },
           }}
         >
-          Who used it
+          View usage
         </Link>
       </void-card-footer>
     </void-card>
@@ -153,7 +194,7 @@ function Window(props: { window: QuotaWindow; now: number }) {
   const resets = () => {
     const at = Number(w().resetsAt ?? 0n);
     if (at === 0) return '';
-    return at > props.now ? `resets in ${span(at - props.now)}` : 'has reset since';
+    return at > props.now ? `resets in ${span(at - props.now)}` : 'reset passed';
   };
   return (
     <div class="depot-window">

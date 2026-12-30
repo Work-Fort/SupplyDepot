@@ -17,19 +17,19 @@ export type Filter =
 
 export type Dimension = Filter | 'hour' | 'day';
 
-export const DIMENSIONS: Record<Dimension, { label: string; plural: string; by: UsageGroupBy }> = {
-  flow_team_id: { label: 'Team', plural: 'Teams', by: UsageGroupBy.FLOW_TEAM_ID },
-  flow_project_id: { label: 'Project', plural: 'Projects', by: UsageGroupBy.FLOW_PROJECT_ID },
-  flow_instance_id: { label: 'Board', plural: 'Boards', by: UsageGroupBy.FLOW_INSTANCE_ID },
-  flow_work_item_id: { label: 'Work item', plural: 'Work items', by: UsageGroupBy.FLOW_WORK_ITEM_ID },
-  agent_id: { label: 'Agent', plural: 'Agents', by: UsageGroupBy.AGENT_ID },
-  flow_worker_run_id: { label: 'Run', plural: 'Runs', by: UsageGroupBy.FLOW_WORKER_RUN_ID },
-  runtime: { label: 'Runtime', plural: 'Runtimes', by: UsageGroupBy.RUNTIME },
-  provider: { label: 'Provider', plural: 'Providers', by: UsageGroupBy.PROVIDER },
-  account: { label: 'Account', plural: 'Accounts', by: UsageGroupBy.ACCOUNT },
-  model: { label: 'Model', plural: 'Models', by: UsageGroupBy.MODEL },
-  day: { label: 'Day (UTC)', plural: 'Days (UTC)', by: UsageGroupBy.DAY },
-  hour: { label: 'Hour (UTC)', plural: 'Hours (UTC)', by: UsageGroupBy.HOUR },
+export const DIMENSIONS: Record<Dimension, { label: string; by: UsageGroupBy }> = {
+  flow_team_id: { label: 'Team', by: UsageGroupBy.FLOW_TEAM_ID },
+  flow_project_id: { label: 'Project', by: UsageGroupBy.FLOW_PROJECT_ID },
+  flow_instance_id: { label: 'Board', by: UsageGroupBy.FLOW_INSTANCE_ID },
+  flow_work_item_id: { label: 'Work item', by: UsageGroupBy.FLOW_WORK_ITEM_ID },
+  agent_id: { label: 'Agent', by: UsageGroupBy.AGENT_ID },
+  flow_worker_run_id: { label: 'Run', by: UsageGroupBy.FLOW_WORKER_RUN_ID },
+  runtime: { label: 'Runtime', by: UsageGroupBy.RUNTIME },
+  provider: { label: 'Provider', by: UsageGroupBy.PROVIDER },
+  account: { label: 'Account', by: UsageGroupBy.ACCOUNT },
+  model: { label: 'Model', by: UsageGroupBy.MODEL },
+  day: { label: 'Day (UTC)', by: UsageGroupBy.DAY },
+  hour: { label: 'Hour (UTC)', by: UsageGroupBy.HOUR },
 };
 
 export const ALL_DIMENSIONS = Object.keys(DIMENSIONS) as Dimension[];

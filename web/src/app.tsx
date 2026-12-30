@@ -3,12 +3,16 @@ import { createSignal, onCleanup, Show } from 'solid-js';
 import type { Client } from './client';
 import { Link, NavContext, type Nav } from './nav';
 import { Pools } from './pools';
+import type { Answer } from './query';
 import { parsePlace, placeHref, START, type Place, type Report } from './route';
+import { Connection } from './status';
 import { Usage } from './usage';
 import './app.css';
 
 export function App(props: { client: Client; fort?: string; route?: string }) {
   const [place, setPlace] = createSignal<Place>(parsePlace(props.route), { ownedWrite: true });
+  // The last answer of the view on screen, whose connection the page's head shows.
+  const [answer, setAnswer] = createSignal<Answer<unknown>>();
   const nav: Nav = {
     go(next) {
       setPlace(next);
@@ -43,17 +47,28 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
       <void-page width="wide" class="depot">
         <void-page-head>
           <h1>Quotas</h1>
-          <nav aria-label="Quotas" class="depot-nav">
-            <Link to={{ view: 'pools' }} current={!inUsage()}>
-              Pools
-            </Link>
-            <Link to={{ view: 'usage', report: START }} current={inUsage()}>
-              Usage reports
-            </Link>
-          </nav>
+          <void-nav-menu aria-label="Quotas" class="depot-nav">
+            <void-nav-menu-item current={!inUsage()}>
+              <void-nav-menu-trigger>
+                <Link to={{ view: 'pools' }} current={!inUsage()}>
+                  Pools
+                </Link>
+              </void-nav-menu-trigger>
+            </void-nav-menu-item>
+            <void-nav-menu-item current={inUsage()}>
+              <void-nav-menu-trigger>
+                <Link to={{ view: 'usage', report: START }} current={inUsage()}>
+                  Usage reports
+                </Link>
+              </void-nav-menu-trigger>
+            </void-nav-menu-item>
+          </void-nav-menu>
+          <void-actions>
+            <Connection answer={answer()} />
+          </void-actions>
         </void-page-head>
-        <Show when={inUsage()} fallback={<Pools client={props.client} />}>
-          <Usage client={props.client} report={report()} />
+        <Show when={inUsage()} fallback={<Pools client={props.client} onAnswer={setAnswer} />}>
+          <Usage client={props.client} report={report()} onAnswer={setAnswer} />
         </Show>
       </void-page>
     </NavContext>

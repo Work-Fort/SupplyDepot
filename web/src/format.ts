@@ -11,8 +11,9 @@ export function count(n: bigint | undefined): string {
   return n === undefined ? UNKNOWN : n < 10_000n ? whole.format(n) : compact.format(n);
 }
 
-export function exact(n: bigint | undefined): string {
-  return n === undefined ? 'Not known' : whole.format(n);
+/** Every digit of what `count` shortens. */
+export function exact(n: bigint | undefined): string | undefined {
+  return n === undefined ? undefined : whole.format(n);
 }
 
 /** Amounts in different currencies stand side by side; they are never added. */

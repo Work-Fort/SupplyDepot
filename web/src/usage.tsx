@@ -1,26 +1,50 @@
 // SPDX-License-Identifier: Apache-2.0
 import { UsageFreshness, type UsageMetrics, type UsageReportKey, type UsageReportResponse, type UsageReportRow } from '@workfort/proto';
-import { createMemo, createSignal, For, Show, useContext } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show, useContext } from 'solid-js';
 import type { Client } from './client';
-import { costs, count, exact, moment, span, UNKNOWN } from './format';
+import { costs, count, exact, span, UNKNOWN } from './format';
 import { Link, NavContext } from './nav';
-import { createQuery } from './query';
-import { ALL_DIMENSIONS, DIMENSIONS, drill, RANGES, reportQuery, upTo, type Dimension, type Range, type Report } from './route';
-import { Connection, Refusal } from './status';
+import { createQuery, type Answer } from './query';
+import { ALL_DIMENSIONS, DIMENSIONS, drill, RANGES, reportQuery, START, upTo, type Dimension, type Range, type Report } from './route';
+import { Refusal, Unreachable } from './status';
+import { Toolbar } from './toolbar';
 
 const PAGE = 50;
 
-const COLUMNS: { name: string; of: (m: UsageMetrics) => bigint | undefined; hint?: string }[] = [
-  { name: 'Total', of: (m) => m.total },
-  { name: 'Input', of: (m) => m.input, hint: 'Not read from or written to a cache' },
-  { name: 'Cached input', of: (m) => m.cachedInput },
-  { name: 'Cache write 5 min', of: (m) => m.cacheWrite5m },
-  { name: 'Cache write 1 h', of: (m) => m.cacheWrite1h },
-  { name: 'Output', of: (m) => m.output, hint: 'Includes reasoning' },
-  { name: 'Reasoning', of: (m) => m.reasoning, hint: 'Part of the output' },
-];
+interface Column {
+  name: string;
+  /** Shown without the token details too. */
+  compact?: boolean;
+  text: (m: UsageMetrics) => string;
+  title?: (m: UsageMetrics) => string | undefined;
+}
 
-export function Usage(props: { client: Client; report: Report }) {
+const tokens = (name: string, of: (m: UsageMetrics) => bigint | undefined, compact = false): Column => ({
+  name,
+  compact,
+  text: (m) => count(of(m)),
+  title: (m) => exact(of(m)),
+});
+
+const COLUMNS: Column[] = [
+  tokens('Total', (m) => m.total, true),
+  tokens('Input', (m) => m.input, true),
+  tokens('Cached input', (m) => m.cachedInput),
+  tokens('Cache write 5m', (m) => m.cacheWrite5m),
+  tokens('Cache write 1h', (m) => m.cacheWrite1h),
+  tokens('Output', (m) => m.output, true),
+  tokens('Reasoning', (m) => m.reasoning),
+  { name: 'Responses', text: (m) => count(m.responseCount) },
+  {
+    name: 'Turns',
+    compact: true,
+    text: (m) => count(m.turnCount) + (m.errorTurnCount ? ` (${count(m.errorTurnCount)} failed)` : ''),
+  },
+  { name: 'Cost', compact: true, text: (m) => costs(m.costs) },
+];
+const COMPACT = COLUMNS.filter((c) => c.compact);
+
+export function Usage(props: { client: Client; report: Report; onAnswer: (answer: Answer<unknown>) => void }) {
   const nav = useContext(NavContext);
   const go = (report: Report) => nav.go({ view: 'usage', report });
   const id = createMemo(() => JSON.stringify(props.report));
@@ -35,15 +59,22 @@ export function Usage(props: { client: Client; report: Report }) {
     () => reportQuery(props.report, page().now, PAGE, page().tokens.at(-1)!).toString(),
     (query, signal) => props.client.usage(new URLSearchParams(query), signal),
   );
+  createEffect(answer, (a) => props.onAnswer(a));
+  const [details, setDetails] = createSignal(false);
   const turn = (tokens: string[]) => setPages({ ...page(), tokens });
   // A range that ends now moves on, unless the service has to be asked the same again.
   const refresh = () => (answer().error ? reload() : setPages({ of: id(), now: Date.now(), tokens: [''] }));
 
   return (
     <void-section role="region" aria-label="Usage reports">
-      <Connection answer={answer()} reload={refresh} />
-      <div class="depot-row">
-        <void-select aria-label="Time">
+      <Toolbar
+        actions={[
+          { id: 'refresh', label: 'Refresh', run: refresh },
+          { id: 'details', label: details() ? 'Hide token details' : 'Show token details', run: () => setDetails(!details()) },
+          { id: 'reset', label: 'Reset filters', run: () => go(START), disabled: id() === JSON.stringify(START) },
+        ]}
+      >
+        <void-select size="sm" aria-label="Time range">
           <select onChange={(e: Event) => go({ ...props.report, range: (e.currentTarget as HTMLSelectElement).value as Range })}>
             <Show when={typeof props.report.range !== 'string' && props.report.range}>
               {(range) => (
@@ -61,7 +92,7 @@ export function Usage(props: { client: Client; report: Report }) {
             </For>
           </select>
         </void-select>
-        <void-select aria-label="Group by">
+        <void-select size="sm" aria-label="Group by">
           <select onChange={(e: Event) => go({ ...props.report, by: (e.currentTarget as HTMLSelectElement).value as Dimension })}>
             <For each={ALL_DIMENSIONS}>
               {(d) => (
@@ -72,7 +103,7 @@ export function Usage(props: { client: Client; report: Report }) {
             </For>
           </select>
         </void-select>
-      </div>
+      </Toolbar>
       <void-breadcrumbs aria-label="Selected usage">
         <void-breadcrumbs-list>
           <void-breadcrumbs-item aria-current={props.report.steps.length === 0 ? 'page' : undefined}>
@@ -94,7 +125,8 @@ export function Usage(props: { client: Client; report: Report }) {
           </For>
         </void-breadcrumbs-list>
       </void-breadcrumbs>
-      <Refusal answer={answer()} forbidden="You may not read usage reports. Someone who edits the policy can give you reports:read for your own teams, or usage:read for everyone's." />
+      <Unreachable answer={answer()} />
+      <Refusal answer={answer()} forbidden="You don't have permission to view usage reports. Ask an admin for reports:read or usage:read." />
       <Show when={!answer().data && answer().loading && !answer().error}>
         <void-skeleton shape="rectangular" class="depot-skeleton" aria-busy="true" />
       </Show>
@@ -103,18 +135,25 @@ export function Usage(props: { client: Client; report: Report }) {
           <>
             <Freshness data={data()} />
             <Totals metrics={data().totals} />
-            <Show when={data().rows.length > 0} fallback={<p class="depot-muted">No usage that you may see matches this.</p>}>
-              <Rows report={props.report} data={data()} />
+            <Show when={data().rows.length > 0} fallback={
+              <void-empty bordered>
+                <h3>No matching usage</h3>
+                <p>No visible usage was recorded for this selection.</p>
+              </void-empty>
+            }>
+              <Rows report={props.report} data={data()} columns={details() ? COLUMNS : COMPACT} />
             </Show>
             <Show when={page().tokens.length > 1 || data().nextPageToken}>
-              <nav aria-label="Pages" class="depot-row">
-                <void-button size="sm" disabled={page().tokens.length === 1 || answer().loading} onClick={() => turn(page().tokens.slice(0, -1))}>
-                  Previous
-                </void-button>
-                <span class="depot-muted">Page {page().tokens.length}</span>
-                <void-button size="sm" disabled={!data().nextPageToken || answer().loading} onClick={() => turn([...page().tokens, data().nextPageToken])}>
-                  Next
-                </void-button>
+              <nav aria-label="Pages">
+                <void-actions justify="center">
+                  <void-button size="sm" disabled={page().tokens.length === 1 || answer().loading} onClick={() => turn(page().tokens.slice(0, -1))}>
+                    Previous
+                  </void-button>
+                  <span class="depot-muted">Page {page().tokens.length}</span>
+                  <void-button size="sm" disabled={!data().nextPageToken || answer().loading} onClick={() => turn([...page().tokens, data().nextPageToken])}>
+                    Next
+                  </void-button>
+                </void-actions>
               </nav>
             </Show>
           </>
@@ -131,12 +170,12 @@ function Freshness(props: { data: UsageReportResponse }) {
   const last = () => ms(props.data.lastSuccessfulIngestAt);
   const age = () => span(ms(props.data.generatedAt) - last());
   return (
-    <div class="depot-row" data-freshness={UsageFreshness[props.data.freshness]}>
+    <void-cluster data-freshness={UsageFreshness[props.data.freshness]}>
       <Show
         when={last() > 0}
         fallback={
           <void-badge size="sm" variant="outline">
-            Freshness not known
+            Freshness unknown
           </void-badge>
         }
       >
@@ -144,15 +183,14 @@ function Freshness(props: { data: UsageReportResponse }) {
           size="sm"
           variant="outline"
           color={props.data.freshness === UsageFreshness.FRESH ? 'success' : 'warning'}
-          title={`Last usage came in ${moment(last())}`}
         >
-          {props.data.freshness === UsageFreshness.FRESH ? 'Fresh' : 'Stale'} · last usage came in {age()} ago
+          {props.data.freshness === UsageFreshness.FRESH ? 'Fresh' : 'Stale'} · updated {age()} ago
         </void-badge>
         <Show when={props.data.freshness === UsageFreshness.STALE}>
           <span class="depot-muted">Recent usage may be missing.</span>
         </Show>
       </Show>
-    </div>
+    </void-cluster>
   );
 }
 
@@ -168,7 +206,7 @@ function Totals(props: { metrics: UsageMetrics | undefined }) {
   );
 }
 
-function Rows(props: { report: Report; data: UsageReportResponse }) {
+function Rows(props: { report: Report; data: UsageReportResponse; columns: Column[] }) {
   const by = () => DIMENSIONS[props.report.by];
   return (
     <>
@@ -177,24 +215,15 @@ function Rows(props: { report: Report; data: UsageReportResponse }) {
           <thead>
             <tr>
               <th>{by().label}</th>
-              <For each={COLUMNS}>
-                {(c) => (
-                  <th data-align="end" title={c.hint}>
-                    {c.name}
-                  </th>
-                )}
-              </For>
-              <th data-align="end">Responses</th>
-              <th data-align="end">Turns</th>
-              <th data-align="end">Cost</th>
+              <For each={props.columns}>{(c) => <th data-align="end">{c.name}</th>}</For>
             </tr>
           </thead>
           <tbody>
-            <For each={props.data.rows}>{(row) => <Row report={props.report} row={row} />}</For>
+            <For each={props.data.rows}>{(row) => <Row report={props.report} row={row} columns={props.columns} />}</For>
           </tbody>
         </table>
       </void-table>
-      <p class="depot-muted">{UNKNOWN} is not known, which is not 0. Part of the records didn't say.</p>
+      <p class="depot-muted">{UNKNOWN} means not reported, not 0.</p>
     </>
   );
 }
@@ -216,43 +245,23 @@ function name(key: UsageReportKey | undefined): string {
   }
 }
 
-function Row(props: { report: Report; row: UsageReportRow }) {
+function Row(props: { report: Report; row: UsageReportRow; columns: Column[] }) {
   const metrics = () => props.row.metrics;
   const next = () => drill(props.report, props.row.key);
   return (
     <tr>
       <td>
-        <Show
-          when={next()}
-          fallback={
-            <span title={props.row.key?.value.case === 'unattributed' ? `No ${DIMENSIONS[props.report.by].label.toLowerCase()} was recorded` : undefined}>
-              {name(props.row.key)}
-            </span>
-          }
-        >
-          {(report) => (
-            <Link to={{ view: 'usage', report: report() }} title={`Show ${DIMENSIONS[report().by].plural.toLowerCase()}`}>
-              {name(props.row.key)}
-            </Link>
-          )}
+        <Show when={next()} fallback={name(props.row.key)}>
+          {(report) => <Link to={{ view: 'usage', report: report() }}>{name(props.row.key)}</Link>}
         </Show>
       </td>
-      <For each={COLUMNS}>
-        {(c) => {
-          const n = () => (metrics() ? c.of(metrics()!) : undefined);
-          return (
-            <td data-align="end" title={exact(n())}>
-              {count(n())}
-            </td>
-          );
-        }}
+      <For each={props.columns}>
+        {(c) => (
+          <td data-align="end" title={metrics() && c.title?.(metrics()!)}>
+            {metrics() ? c.text(metrics()!) : UNKNOWN}
+          </td>
+        )}
       </For>
-      <td data-align="end">{count(metrics()?.responseCount)}</td>
-      <td data-align="end">
-        {count(metrics()?.turnCount)}
-        {metrics()?.errorTurnCount ? ` (${count(metrics()!.errorTurnCount)} failed)` : ''}
-      </td>
-      <td data-align="end">{costs(metrics()?.costs ?? [])}</td>
     </tr>
   );
 }
