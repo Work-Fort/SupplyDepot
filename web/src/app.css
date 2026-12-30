@@ -2,22 +2,39 @@
 /* Only what the page patterns of @voidable/theme don't lay out. These rules are
    in no cascade layer, so they win from the theme: leave its elements' spacing alone. */
 
-.depot-nav,
-.depot-row {
-  display: flex;
-  flex-wrap: wrap;
+/* The first tab's label starts where the heading does. */
+.depot-nav {
+  margin-inline-start: calc(var(--void-space-3, 0.75rem) * -1);
+}
+
+.depot-connection {
+  display: inline-flex;
   align-items: center;
   gap: var(--void-space-2, 0.5rem);
 }
 
-.depot-nav {
-  gap: var(--void-space-3, 0.75rem);
+/* One line at every width: its fields give way, its menu stays at the end. */
+.depot .depot-toolbar {
+  flex-wrap: nowrap;
 }
 
-.depot-nav a[aria-current='page'] {
-  font-weight: 600;
-  color: var(--void-color-text);
-  text-decoration: none;
+.depot-toolbar > void-input,
+.depot-toolbar > void-select {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+}
+
+.depot-toolbar > void-input {
+  inline-size: 20rem;
+}
+
+.depot-toolbar > span {
+  white-space: nowrap;
+}
+
+.depot-toolbar > void-dropdown-menu {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .depot-muted {
@@ -41,6 +58,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  min-block-size: 8rem;
+}
+
+/* Its drawing would grow with the card. */
+.depot-gauge void-gauge {
+  --void-gauge-size: 10rem;
 }
 
 .depot-window {
@@ -50,6 +74,7 @@
 .depot-between {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--void-space-2, 0.5rem);
 }
