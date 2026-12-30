@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command supply-depot runs the Supply Depot service.
+// Command supply-depot runs the Supply Depot service, and asks a running one.
 package main
 
 import (
@@ -76,5 +76,6 @@ func rootCommand() *cobra.Command {
 	}
 	config.AddFlags(importHub.Flags())
 	root.AddCommand(daemon, importHub)
+	root.AddCommand(clientCommands()...)
 	return root
 }

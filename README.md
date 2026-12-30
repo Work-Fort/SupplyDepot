@@ -173,6 +173,36 @@ cd web && pnpm dev                          # against SUPPLY_DEPOT_URL, http://1
 "Stale" in it means that the machines sent nothing new. A lost connection to the service is shown apart from that, and
 what was last received stays on screen.
 
+## Command line
+
+`supply-depot` can also ask a running service what the [web UI](#web-ui) shows, and more:
+
+| Command | Asks | Shows |
+|---|---|---|
+| `health` | `/v1/health` | whether the service is up |
+| `pools` | `/v1/pools` | what is left in each account; `--search` and `--provider` narrow it |
+| `usage` | `/v1/reports/usage` | [who used what](#usage-reports) |
+| `status` | `/v1/status` | the use of the account `--provider` `--account`, by window and project |
+| `budget` | `/v1/budget` | whether work may start on it; also takes `--project`, `--priority` and `--group` |
+| `select` | `/v1/pools`, `/v1/select` | the account to start work on; `--provider` and `--exclude` narrow the choice |
+
+```sh
+export SUPPLY_DEPOT_URL=https://depot.example SUPPLY_DEPOT_TOKEN_FILE=~/.depot-token
+supply-depot pools --search "claude kim"
+supply-depot usage --range 30d --by agent --team tm_1
+supply-depot usage --day 2026-12-27 --by hour --provider claude --account kim --all-columns
+supply-depot select --provider claude --exclude kim --json
+```
+
+- Sign in with `--token`, `--token-file`, or `--client-cert` and `--client-key`. `--ca-cert` adds authorities to trust. Each
+  is also an environment variable, such as `SUPPLY_DEPOT_CLIENT_CERT`; `--url` is `SUPPLY_DEPOT_URL`. Flags win.
+- `--json` prints the service's answer. With `pools --search` or `--provider` it has only the pools that match.
+- `usage` covers the last 7 days by team, unless `--range`, `--day`, or `--start` and `--end` say otherwise. `—` is not known,
+  which is not 0.
+- `--page-token` needs the same filters and times as the page before. After a `--range`, give the times that were printed as
+  `--start` and `--end`.
+- A command that gets no answer, or is refused, exits with 1. That work may not start is an answer, and exits with 0.
+
 ## Moving from allot-hub
 
 ```sh
