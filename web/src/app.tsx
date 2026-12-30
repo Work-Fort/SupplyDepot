@@ -3,7 +3,7 @@ import { createSignal, onCleanup, Show } from 'solid-js';
 import type { Client } from './client';
 import { Link, NavContext, type Nav } from './nav';
 import { Pools } from './pools';
-import type { Answer } from './query';
+import type { Query } from './query';
 import { parsePlace, placeHref, START, type Place, type Report } from './route';
 import { Connection } from './status';
 import { Usage } from './usage';
@@ -11,8 +11,8 @@ import './app.css';
 
 export function App(props: { client: Client; fort?: string; route?: string }) {
   const [place, setPlace] = createSignal<Place>(parsePlace(props.route), { ownedWrite: true });
-  // The last answer of the view on screen, whose connection the page's head shows.
-  const [answer, setAnswer] = createSignal<Answer<unknown>>();
+  // The query of the view on screen, whose connection the page's head shows.
+  const [query, setQuery] = createSignal<Query | undefined>(undefined, { ownedWrite: true });
   const nav: Nav = {
     go(next) {
       setPlace(next);
@@ -64,11 +64,11 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
             </void-nav-menu-item>
           </void-nav-menu>
           <void-actions>
-            <Connection answer={answer()} />
+            <Connection answer={query()?.answer()} />
           </void-actions>
         </void-page-head>
-        <Show when={inUsage()} fallback={<Pools client={props.client} onAnswer={setAnswer} />}>
-          <Usage client={props.client} report={report()} onAnswer={setAnswer} />
+        <Show when={inUsage()} fallback={<Pools client={props.client} onQuery={setQuery} />}>
+          <Usage client={props.client} report={report()} onQuery={setQuery} />
         </Show>
       </void-page>
     </NavContext>

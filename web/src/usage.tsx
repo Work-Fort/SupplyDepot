@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { UsageFreshness, type UsageMetrics, type UsageReportKey, type UsageReportResponse, type UsageReportRow } from '@workfort/proto';
-import { createEffect, createMemo, createSignal, For, Show, useContext } from 'solid-js';
+import { createMemo, createSignal, For, Show, useContext } from 'solid-js';
 import type { Client } from './client';
 import { costs, count, exact, span, UNKNOWN } from './format';
 import { Link, NavContext } from './nav';
-import { createQuery, type Answer } from './query';
+import { createQuery, type Query } from './query';
 import { ALL_DIMENSIONS, DIMENSIONS, drill, RANGES, reportQuery, START, upTo, type Dimension, type Range, type Report } from './route';
 import { Refusal, Unreachable } from './status';
 import { Toolbar } from './toolbar';
@@ -44,7 +44,7 @@ const COLUMNS: Column[] = [
 ];
 const COMPACT = COLUMNS.filter((c) => c.compact);
 
-export function Usage(props: { client: Client; report: Report; onAnswer: (answer: Answer<unknown>) => void }) {
+export function Usage(props: { client: Client; report: Report; onQuery: (query: Query) => void }) {
   const nav = useContext(NavContext);
   const go = (report: Report) => nav.go({ view: 'usage', report });
   const id = createMemo(() => JSON.stringify(props.report));
@@ -59,7 +59,7 @@ export function Usage(props: { client: Client; report: Report; onAnswer: (answer
     () => reportQuery(props.report, page().now, PAGE, page().tokens.at(-1)!).toString(),
     (query, signal) => props.client.usage(new URLSearchParams(query), signal),
   );
-  createEffect(answer, (a) => props.onAnswer(a));
+  props.onQuery({ answer });
   const [details, setDetails] = createSignal(false);
   const turn = (tokens: string[]) => setPages({ ...page(), tokens });
   // A range that ends now moves on, unless the service has to be asked the same again.

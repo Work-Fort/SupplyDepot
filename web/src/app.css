@@ -62,6 +62,11 @@
   min-block-size: 8rem;
 }
 
+/* Its drawing would grow with the card. */
+.depot-gauge void-gauge {
+  --void-gauge-size: 10rem;
+}
+
 .depot-window {
   margin-block-start: var(--void-space-3, 0.75rem);
 }
@@ -69,6 +74,7 @@
 .depot-between {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--void-space-2, 0.5rem);
 }

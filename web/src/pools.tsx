@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ListPoolsResponse, QuotaPool, QuotaWindow } from '@workfort/proto';
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { Client } from './client';
 import { count, moment, span, UNKNOWN } from './format';
 import { Link } from './nav';
-import { createQuery, type Answer } from './query';
+import { createQuery, type Query } from './query';
 import { START } from './route';
 import { Refusal, Unreachable } from './status';
 import { Toolbar } from './toolbar';
@@ -21,9 +21,9 @@ const ZONES = [
 
 const usedColor = (used: number) => (used >= 90 ? 'error' : used >= 70 ? 'warning' : 'success');
 
-export function Pools(props: { client: Client; onAnswer: (answer: Answer<unknown>) => void }) {
+export function Pools(props: { client: Client; onQuery: (query: Query) => void }) {
   const { answer, reload } = createQuery(() => 'pools', (_, signal) => props.client.pools(signal), POLL);
-  createEffect(answer, (a) => props.onAnswer(a));
+  props.onQuery({ answer });
   const [search, setSearch] = createSignal('');
   const [shown, setShown] = createSignal(PAGE);
   // Ages go on while the service can't be reached.
@@ -159,7 +159,8 @@ function Pool(props: { pool: QuotaPool; data: ListPoolsResponse; now: number }) 
             <void-gauge
               prop:value={Math.round(pool().headroom!)}
               prop:zones={ZONES}
-              size={150}
+              size={160}
+              thickness={12}
               circular="semi"
               unit="%"
               unit-inline

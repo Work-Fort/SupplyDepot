@@ -12,6 +12,11 @@ export interface Answer<T> {
   loading: boolean;
 }
 
+/** A question that is being asked. */
+export interface Query {
+  answer: () => Answer<unknown>;
+}
+
 /**
  * Asks a question whenever its key changes, and again every `poll`
  * milliseconds while the page is visible.
