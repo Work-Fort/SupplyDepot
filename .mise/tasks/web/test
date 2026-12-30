@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-#MISE description="Check the web UI's types and run its tests"
+#MISE description="Check the web UI's markup and types and run its tests"
 #MISE depends=["web:install"]
 set -euo pipefail
 
 cd web
+pnpm check
 pnpm typecheck
 pnpm test

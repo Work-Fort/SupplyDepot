@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import pkg from '../package.json';
 import css from '../src/app.css?raw';
 import { manifest, mount, unmount } from '../src/index';
 
@@ -67,6 +68,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   window.history.replaceState(null, '', '/');
+});
+
+describe('the packages', () => {
+  it('pins exact Voidable 0.82.1 packages', () => {
+    expect(pkg.dependencies['@voidable/ui']).toBe('0.82.1');
+    expect(pkg.dependencies['@voidable/theme']).toBe('0.82.1');
+    expect(pkg.devDependencies['@voidable/cli']).toBe('0.82.1');
+  });
 });
 
 describe('the module', () => {
