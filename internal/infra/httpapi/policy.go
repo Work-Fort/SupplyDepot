@@ -71,7 +71,7 @@ func (a *API) policyRoutes(mux *http.ServeMux) {
 	route("POST /eval", domain.CapPolicyRead, a.policyEval)
 	route("GET /revisions", domain.CapPolicyRead, a.policyRevisions)
 	route("GET /revisions/{revision}", domain.CapPolicyRead, a.policyRevision)
-	route("POST /rollback", domain.CapPolicyAdmin, a.policyRollback)
+	route("POST /rollback", domain.CapPolicyOperate, a.policyRollback)
 }
 
 func failPolicy(w http.ResponseWriter, r *http.Request, err error) {
