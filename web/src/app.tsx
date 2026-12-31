@@ -72,7 +72,7 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
             </For>
           </void-nav-menu>
           <void-actions class="depot-state">
-            <Connection answer={query()?.answer()} />
+            <Connection answer={query()?.answer()} stale={query()?.stale?.()} />
           </void-actions>
         </void-page-head>
         <Switch>

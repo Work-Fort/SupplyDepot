@@ -60,7 +60,7 @@ export function Usage(props: { client: Client; fort?: string; report: Report; on
     () => reportQuery(props.report, page().now, PAGE, page().tokens.at(-1)!).toString(),
     (query, signal) => props.client.usage(new URLSearchParams(query), signal),
   );
-  props.onQuery({ answer });
+  props.onQuery({ answer, stale: () => staleness(answer().data) });
   const [details, setDetails] = createSignal(false);
   const turn = (tokens: string[]) => setPages({ ...page(), tokens });
   // A range that ends now moves on, unless the service has to be asked the same again.
@@ -182,32 +182,28 @@ export function Usage(props: { client: Client; fort?: string; report: Report; on
 
 const ms = (t: { seconds: bigint } | undefined) => (t ? Number(t.seconds) * 1000 : 0);
 
-/** Whether the machines still send usage. It says nothing of the connection. */
+/** How old the usage is, when the machines have stopped sending it. It says nothing of the connection. */
+function staleness(data: UsageReportResponse | undefined): string | undefined {
+  const last = ms(data?.lastSuccessfulIngestAt);
+  if (!data || last === 0 || data.freshness === UsageFreshness.FRESH) return undefined;
+  return `Stale · updated ${span(ms(data.generatedAt) - last)} ago`;
+}
+
+/** What is wrong with the age of the usage; nothing while it is fresh. The age itself is in the page's head. */
 function Freshness(props: { data: UsageReportResponse }) {
-  const last = () => ms(props.data.lastSuccessfulIngestAt);
-  const age = () => span(ms(props.data.generatedAt) - last());
   return (
-    <void-cluster data-freshness={UsageFreshness[props.data.freshness]}>
-      <Show
-        when={last() > 0}
-        fallback={
+    <>
+      <Show when={ms(props.data.lastSuccessfulIngestAt) === 0}>
+        <void-cluster>
           <void-badge size="sm" variant="outline">
             Freshness unknown
           </void-badge>
-        }
-      >
-        <void-badge
-          size="sm"
-          variant="outline"
-          color={props.data.freshness === UsageFreshness.FRESH ? 'success' : 'warning'}
-        >
-          {props.data.freshness === UsageFreshness.FRESH ? 'Fresh' : 'Stale'} · updated {age()} ago
-        </void-badge>
-        <Show when={props.data.freshness === UsageFreshness.STALE}>
-          <span class="depot-muted">Recent usage may be missing.</span>
-        </Show>
+        </void-cluster>
       </Show>
-    </void-cluster>
+      <Show when={staleness(props.data) !== undefined && props.data.freshness === UsageFreshness.STALE}>
+        <p class="depot-muted">Recent usage may be missing.</p>
+      </Show>
+    </>
   );
 }
 
@@ -244,7 +240,7 @@ function Rows(props: { report: Report; data: UsageReportResponse; columns: Colum
           <thead>
             <tr>
               <th>{by().label}</th>
-              <th>Share</th>
+              <th class="depot-share-head">Share</th>
               <For each={props.columns}>{(c) => <th data-align="end">{c.name}</th>}</For>
             </tr>
           </thead>
@@ -289,7 +285,7 @@ function Row(props: { report: Report; row: UsageReportRow; totals: UsageMetrics 
       <td>
         <Show when={share() !== undefined} fallback={UNKNOWN}>
           <div class="depot-row-share">
-            <void-progress size="sm" value={share()} aria-label={`${name(props.row.key)}: ${percent(share()!)} of total`} />
+            <void-progress value={share()} aria-label={`${name(props.row.key)}: ${percent(share()!)} of total`} />
             <span class="depot-figure">{percent(share()!)}</span>
           </div>
         </Show>

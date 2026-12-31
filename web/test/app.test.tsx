@@ -484,6 +484,32 @@ describe('usage reports', () => {
     expect(el.querySelectorAll('tbody a')).toHaveLength(1);
   });
 
+  it('says how old the usage is once, in the page head, and only names failures where there are some', async () => {
+    const head = () => el.querySelector('.depot-connection')!;
+    const times = (words: RegExp) => text().match(words)?.length ?? 0;
+    await open('/forts/home/quotas/usage', () => report());
+    expect(head().textContent!.trim()).toBe('Stale · updated 10 h ago');
+    expect(head().hasAttribute('data-stale')).toBe(true);
+    expect(times(/updated/gi)).toBe(1);
+    expect(text()).toContain('Recent usage may be missing.');
+
+    const row = (id: string, failed: string) => ({ key: { flow_team_id: id }, metrics: { total: '10', turn_count: '5', error_turn_count: failed, costs: [] } });
+    await open('/forts/home/quotas/usage', () =>
+      report({
+        rows: [row('a', '2'), row('b', '0')],
+        totals: { total: '20', turn_count: '10', error_turn_count: '2', costs: [] },
+        last_successful_ingest_at: '2026-12-27T11:59:00Z',
+        freshness: 'USAGE_FRESHNESS_FRESH',
+      }),
+    );
+    expect(head().textContent).toContain('Updated ');
+    expect(head().hasAttribute('data-stale')).toBe(false);
+    expect(times(/updated/gi)).toBe(1);
+    expect(text()).not.toMatch(/Fresh|Stale/);
+    expect(el.querySelector('void-stat[label="Turns"]')!.getAttribute('description')).toBe('2 failed');
+    expect([...el.querySelectorAll('tbody tr')].map((tr) => tr.children[5]!.textContent!.trim())).toEqual(['5 (2 failed)', '5']);
+  });
+
   it('drills down by the rows, and back by the trail and the browser', async () => {
     await open('/forts/home/quotas/usage', () => report());
     el.querySelector<HTMLElement>('tbody a')!.click();
@@ -548,6 +574,8 @@ describe('usage reports', () => {
     expect(headers()[1]).toBe('Share');
     expect(shares()).toEqual(expected);
     expect(Number(el.querySelector('tbody void-progress')!.getAttribute('value'))).toBe(75);
+    // In the theme's own colour, not that of a status.
+    expect(el.querySelector('tbody void-progress')!.getAttribute('color') ?? 'default').toBe('default');
     await choose('Show token details');
     expect(shares()).toEqual(expected);
 

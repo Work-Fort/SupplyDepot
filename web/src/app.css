@@ -43,6 +43,10 @@
   font-size: 0.875em;
 }
 
+.depot-connection[data-stale] {
+  color: var(--void-color-warning);
+}
+
 .depot-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
@@ -147,7 +151,12 @@
   gap: var(--void-space-2, 0.5rem) var(--void-space-4, 1rem);
 }
 
-/* A bar of one length in all rows, so that they compare at a glance. */
+/* The bars take the room that the figures leave, one length in all rows, so
+   that they compare at a glance. */
+.depot-share-head {
+  inline-size: 40%;
+}
+
 .depot-row-share {
   display: flex;
   align-items: center;
@@ -155,8 +164,9 @@
 }
 
 .depot-row-share > void-progress {
-  flex: none;
-  inline-size: 6rem;
+  flex: 1 1 8rem;
+  inline-size: auto;
+  min-inline-size: 8rem;
 }
 
 .depot-row-share > .depot-figure {
