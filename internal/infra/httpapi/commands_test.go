@@ -5,6 +5,7 @@ package httpapi
 import (
 	"fmt"
 	"math"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -71,11 +72,71 @@ func TestQuotasPaced(t *testing.T) {
 		t.Errorf("summary: %v", a.Summary)
 	}
 	if m.Label != "weekly" || m.GetPercent() != 75 || m.GetTargetPercent() != 55 || m.Tone != "danger" ||
-		m.Detail != "75% used, 20 points over pace" || m.ResetsAt.AsTime().UnixMilli() != testNow+domain.Day {
+		m.Detail != "75% used" || m.State != "Over pace" || m.TargetHint != "20 points over pace" || m.ResetsAt.AsTime().UnixMilli() != testNow+domain.Day {
 		t.Errorf("meter: %v", m)
 	}
 	if row := "| kim (claude) | 25% | weekly | 75% used | 20 points over pace | 2026-12-30T00:00:00Z |"; !strings.Contains(a.GetBody(), row) {
 		t.Errorf("body: %s", a.GetBody())
+	}
+}
+
+func TestQuotasCommandStructuredFields(t *testing.T) {
+	w := httptest.NewRecorder()
+	if _, err := new(API).commands(w, nil); err != nil {
+		t.Fatal(err)
+	}
+	var manifest commonv1.SlashCommandManifest
+	if err := protojson.Unmarshal(w.Body.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if len(manifest.Commands) != 1 || manifest.Commands[0].Description != "See how much of each account is used" {
+		t.Errorf("manifest: %v", &manifest)
+	}
+
+	limited := func(w domain.PoolWindow) domain.Pool {
+		p := metered("kim", w)
+		p.Limited = true
+		return p
+	}
+	idle := domain.PoolWindow{Window: "weekly", Label: "weekly", Percent: 62, ResetsAt: testNow + domain.Day, Pace: domain.PaceIdle}
+	estimated := paced(62, 48, domain.PaceOver)
+	estimated.Estimated = true
+	for _, c := range []struct {
+		name                      string
+		pool                      domain.Pool
+		detail, state, hint, tone string
+		target                    float64 // 0 for none
+		row                       string
+	}{
+		{"over", metered("kim", paced(62, 48, domain.PaceOver)), "62% used", "Over pace", "14 points over pace", "warning", 48,
+			"| 62% used | 14 points over pace |"},
+		{"critical", metered("kim", paced(62, 40, domain.PaceCritical)), "62% used", "Over pace", "22 points over pace", "danger", 40,
+			"| 62% used | 22 points over pace |"},
+		{"under", metered("kim", paced(62, 74, domain.PaceUnder)), "62% used", "Under pace", "12 points under pace", "success", 74,
+			"| 62% used | 12 points under pace |"},
+		{"on", metered("kim", paced(62, 60, domain.PaceOn)), "62% used", "On pace", "On pace", "success", 60,
+			"| 62% used | on pace |"},
+		{"limited", limited(paced(62, 74, domain.PaceUnder)), "62% used", "Limit reached", "12 points under pace", "danger", 74,
+			"| 62% used | 12 points under pace |"},
+		{"limited, pace unknown", limited(idle), "62% used", "Limit reached", "", "danger", 0, "| 62% used | — |"},
+		{"pace unknown", metered("kim", idle), "62% used", "", "", "success", 0, "| 62% used | — |"},
+		{"estimated", metered("kim", estimated), "62% used (estimated)", "Over pace", "14 points over pace", "warning", 48,
+			"| 62% used (estimated) | 14 points over pace |"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := quotas(t, c.pool)
+			m := a.Summary.Groups[0].Meters[0]
+			if m.Detail != c.detail || m.State != c.state || m.TargetHint != c.hint || m.Tone != c.tone {
+				t.Errorf("meter: %v", m)
+			}
+			if m.GetPercent() != 62 || m.GetTargetPercent() != c.target || (m.TargetPercent != nil) != (c.target != 0) ||
+				m.ResetsAt.AsTime().UnixMilli() != testNow+domain.Day {
+				t.Errorf("bar: %v", m)
+			}
+			if !strings.Contains(a.GetBody(), c.row+" 2026-12-30T00:00:00Z |") {
+				t.Errorf("no %q in body: %s", c.row, a.GetBody())
+			}
+		})
 	}
 }
 
@@ -88,10 +149,10 @@ func TestQuotasTones(t *testing.T) {
 		tone   string
 		detail string
 	}{
-		{paced(20, 50, domain.PaceUnder), "success", "20% used, 30 points under pace"},
-		{paced(52, 50, domain.PaceOn), "success", "52% used, on pace"},
-		{paced(60, 50, domain.PaceOver), "warning", "60% used, 10 points over pace"},
-		{paced(100, 99, domain.PaceCritical), "danger", "100% used, on pace"},
+		{paced(20, 50, domain.PaceUnder), "success", "20% used"},
+		{paced(52, 50, domain.PaceOn), "success", "52% used"},
+		{paced(60, 50, domain.PaceOver), "warning", "60% used"},
+		{paced(100, 99, domain.PaceCritical), "danger", "100% used"},
 		{level(0), "success", "0% used"},
 		{level(70), "warning", "70% used"},
 		{level(90), "danger", "90% used"},

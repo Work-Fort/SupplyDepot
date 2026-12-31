@@ -51,7 +51,7 @@ func (a *API) commandRoutes(mux *http.ServeMux) {
 func (a *API) commands(w http.ResponseWriter, _ *http.Request) (fields, error) {
 	body, err := commandJSON(&commonv1.SlashCommandManifest{Version: 1, Commands: []*commonv1.SlashCommand{{
 		Name:        "quotas",
-		Description: "Show account quota headroom, pacing, and reset times",
+		Description: "See how much of each account is used",
 		Usage:       "/quotas",
 		RequiresArg: false,
 		Shareable:   proto.Bool(true),
@@ -173,15 +173,13 @@ func poolGroup(p *domain.Pool, now int64) *commonv1.SlashCommandGroup {
 		g.Subtitle += " · " + note
 	}
 	for _, w := range p.Windows {
-		m := &commonv1.SlashCommandMeter{Label: plainText(windowLabel(w)), Detail: usedText(w), Tone: windowTone(p, w)}
+		m := &commonv1.SlashCommandMeter{Label: plainText(windowLabel(w)), Detail: usedText(w), Tone: windowTone(p, w),
+			State: windowState(p, w), TargetHint: targetHint(w)}
 		if w.PercentKnown() {
 			m.Percent = barPercent(w.Percent)
 		}
 		if w.PacePercent != nil {
 			m.TargetPercent = barPercent(*w.PacePercent)
-		}
-		if pace := paceText(w); pace != "" {
-			m.Detail += ", " + pace
 		}
 		if w.ResetsAt > now {
 			m.ResetsAt = timestamppb.New(time.UnixMilli(w.ResetsAt))
@@ -229,6 +227,24 @@ func windowTone(p *domain.Pool, w domain.PoolWindow) string {
 	return toneSuccess
 }
 
+// windowState is a short label for how a window is doing, or "" when its pace
+// isn't known.
+func windowState(p *domain.Pool, w domain.PoolWindow) string {
+	if p.Limited {
+		return "Limit reached"
+	}
+	switch w.Pace {
+	case domain.PaceOver, domain.PaceCritical:
+		return "Over pace"
+	case domain.PaceUnder:
+		return "Under pace"
+	case domain.PaceOn:
+		return "On pace"
+	case domain.PaceIdle:
+	}
+	return ""
+}
+
 func windowLabel(w domain.PoolWindow) string {
 	if w.Label == "" {
 		return w.Window
@@ -259,6 +275,14 @@ func paceText(w domain.PoolWindow) string {
 		return points + " points under pace"
 	}
 	return "on pace"
+}
+
+// targetHint is paceText on its own, so it starts with a capital.
+func targetHint(w domain.PoolWindow) string {
+	if pace := paceText(w); pace != "on pace" {
+		return pace
+	}
+	return "On pace"
 }
 
 func resetText(w domain.PoolWindow, now int64) string {
