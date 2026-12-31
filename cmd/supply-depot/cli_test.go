@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -212,9 +213,9 @@ func TestCLIUsageParity(t *testing.T) {
 
 	t.Run("text", func(t *testing.T) {
 		out := c.run("usage", "--day", day)
-		wantLine(t, out, "TEAM", "TOTAL", "INPUT", "OUTPUT", "TURNS", "COST")
-		wantLine(t, out, "tm_1", "1,200", "1,000", "200", unknown, unknown)
-		wantLine(t, out, "Unattributed", "1,200", "1,000", "200", unknown, unknown)
+		wantLine(t, out, "TEAM", "SHARE", "TOTAL", "INPUT", "OUTPUT", "TURNS", "COST")
+		wantLine(t, out, "tm_1", "33.3%", "1,200", "1,000", "200", unknown, unknown)
+		wantLine(t, out, "Unattributed", "33.3%", "1,200", "1,000", "200", unknown, unknown)
 		wantLine(t, out, "Tokens: 3,600", "Responses: 3", "Turns: "+unknown, "Cost: "+unknown)
 		wantLine(t, out, "fresh, last usage came in less than a minute ago")
 		if strings.Contains(out, "Next page token") {
@@ -222,9 +223,9 @@ func TestCLIUsageParity(t *testing.T) {
 		}
 		// What is measured as 0 isn't what nobody knows.
 		out = c.run("usage", "--day", day, "--all-columns")
-		wantLine(t, out, "TEAM", "TOTAL", "INPUT", "CACHED INPUT", "CACHE WRITE 5M", "CACHE WRITE 1H", "OUTPUT", "REASONING", "RESPONSES", "TURNS", "COST")
-		wantLine(t, out, "tm_1", "1,200", "1,000", "0", "0", "0", "200", unknown, "1", unknown, unknown)
-		wantLine(t, out, "tm_2", "1,200", "1,000", unknown, unknown, unknown, "200", unknown, "1", unknown, unknown)
+		wantLine(t, out, "TEAM", "SHARE", "TOTAL", "INPUT", "CACHED INPUT", "CACHE WRITE 5M", "CACHE WRITE 1H", "OUTPUT", "REASONING", "RESPONSES", "TURNS", "COST")
+		wantLine(t, out, "tm_1", "33.3%", "1,200", "1,000", "0", "0", "0", "200", unknown, "1", unknown, unknown)
+		wantLine(t, out, "tm_2", "33.3%", "1,200", "1,000", unknown, unknown, unknown, "200", unknown, "1", unknown, unknown)
 		if out := c.run("usage", "--day", "2020-01-01"); !strings.Contains(out, "No usage that you may see matches this.") {
 			t.Errorf("nothing: %s", out)
 		}
@@ -246,7 +247,7 @@ func TestCLIUsageParity(t *testing.T) {
 			}
 			wantLine(t, out, "From "+c.query.Get("start")+" to "+c.query.Get("end"))
 		}
-		wantLine(t, c.run("usage", "--range", "30d"), "tm_1", "2,400", "2,000", "400", unknown, unknown)
+		wantLine(t, c.run("usage", "--range", "30d"), "tm_1", "50.0%", "2,400", "2,000", "400", unknown, unknown)
 		c.run("usage", "--day", "2026-12-27")
 		if c.query.Get("start") != "2026-12-27T00:00:00Z" || c.query.Get("end") != "2026-12-28T00:00:00Z" {
 			t.Errorf("a day: %v", c.query)
@@ -305,7 +306,7 @@ func TestCLIUsageParity(t *testing.T) {
 		}
 		// Names with a space or a plus arrive as they are.
 		wantLine(t, c.run("usage", "--day", day, "--provider", "claude", "--account", "kim work"), "Tokens: 2,400", "Responses: 2", "Turns: "+unknown, "Cost: "+unknown)
-		wantLine(t, c.run("usage", "--day", day, "--provider", "agy", "--account", "lee+1", "--team", "tm_2"), "tm_2", "1,200", "1,000", "200", unknown, unknown)
+		wantLine(t, c.run("usage", "--day", day, "--provider", "agy", "--account", "lee+1", "--team", "tm_2"), "tm_2", "100.0%", "1,200", "1,000", "200", unknown, unknown)
 		c.refuses("--account needs --provider", "usage", "--account", "kim work")
 	})
 
@@ -536,4 +537,129 @@ func TestCLIRBACAndAuthErrors(t *testing.T) {
 	if followed {
 		t.Error("followed a redirect")
 	}
+}
+
+// Nobody sends costs so far, so the reports are made up here.
+func TestCLIUsageShareAndMonthlyTarget(t *testing.T) {
+	noConnectionEnv(t)
+	type costList = []*allotv1.UsageCost
+	cost := func(currency string, amount float64) *allotv1.UsageCost {
+		micros := int64(amount * 1e6)
+		return &allotv1.UsageCost{Micros: &micros, Currency: currency}
+	}
+	metrics := func(total int64, list ...*allotv1.UsageCost) *allotv1.UsageMetrics {
+		return &allotv1.UsageMetrics{Total: &total, Costs: list}
+	}
+	row := func(id string, m *allotv1.UsageMetrics) *allotv1.UsageReportRow {
+		return &allotv1.UsageReportRow{Key: &allotv1.UsageReportKey{Value: &allotv1.UsageReportKey_FlowTeamId{FlowTeamId: id}}, Metrics: m}
+	}
+	var report, month *allotv1.UsageReportResponse
+	var asked []*http.Request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r)
+		answer := report
+		if r.URL.Query().Get("page_size") == "1" {
+			answer = month
+		}
+		text, err := wire.Marshal(answer)
+		if err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write(text)
+	}))
+	t.Cleanup(server.Close)
+	c := &terminal{t: t, url: server.URL}
+	shares := func(want ...string) {
+		t.Helper()
+		for _, args := range [][]string{{"usage"}, {"usage", "--all-columns"}} {
+			out := c.run(args...)
+			if head := line(t, out, "TEAM"); head[1] != "SHARE" || head[2] != "TOTAL" {
+				t.Errorf("%v: %q", args, head)
+			}
+			for i, id := range []string{"tm_a", "tm_b", "tm_c"} {
+				if got := line(t, out, id)[1]; got != want[i] {
+					t.Errorf("%v: %s has %s, not %s", args, id, got, want[i])
+				}
+			}
+		}
+	}
+
+	t.Run("share of tokens", func(t *testing.T) {
+		// Without costs, with costs in two currencies, and where nothing cost anything.
+		for _, list := range []costList{nil, {cost("USD", 40), cost("EUR", 5)}, {cost("USD", 0)}} {
+			report = &allotv1.UsageReportResponse{Totals: metrics(2000, list...), Rows: []*allotv1.UsageReportRow{
+				row("tm_a", metrics(812, list...)), row("tm_b", metrics(5)), row("tm_c", &allotv1.UsageMetrics{})}}
+			shares("40.6%", "0.3%", unknown) // 0.25 is rounded up, as in the web UI
+		}
+		report = &allotv1.UsageReportResponse{Totals: metrics(0), Rows: []*allotv1.UsageReportRow{
+			row("tm_a", metrics(0)), row("tm_b", metrics(0)), row("tm_c", nil)}}
+		shares(unknown, unknown, unknown)
+	})
+
+	t.Run("share of cost", func(t *testing.T) {
+		for _, currency := range []string{"USD", "EUR"} {
+			report = &allotv1.UsageReportResponse{Totals: metrics(1000, cost(currency, 40)), Rows: []*allotv1.UsageReportRow{
+				row("tm_a", metrics(100, cost(currency, 30))), row("tm_b", metrics(800, cost(currency, 10))), row("tm_c", metrics(100))}}
+			shares("75.0%", "25.0%", unknown)
+		}
+	})
+
+	t.Run("monthly target", func(t *testing.T) {
+		for _, test := range []struct {
+			spent  costList
+			target string
+			want   string
+		}{
+			{costList{cost("USD", 500)}, "2000", "Monthly target: $500.00 of $2,000.00 (25.0%)"},
+			{costList{cost("USD", 3000)}, "2000", "Monthly target: $3,000.00 of $2,000.00 (150.0%)"},
+			{costList{cost("USD", 0)}, "99.5", "Monthly target: $0.00 of $99.50 (0.0%)"},
+			{nil, "2000", "Monthly target: — of $2,000.00"},
+			{costList{cost("EUR", 5)}, "2000", "Monthly target: — of $2,000.00"},
+			{costList{cost("USD", 5), cost("EUR", 2)}, "2000", "Monthly target: — of $2,000.00"},
+		} {
+			asked, month = nil, &allotv1.UsageReportResponse{Totals: metrics(9, test.spent...)}
+			before := time.Now().UTC()
+			out := c.run("usage", "--team", "tm_a", "--range", "24h", "--monthly-target", test.target)
+			wantLine(t, out, test.want)
+			if strings.Index(out, test.want) > strings.Index(out, "\nTEAM") {
+				t.Errorf("not above the table:\n%s", out)
+			}
+			if len(asked) != 2 {
+				t.Fatalf("%d requests", len(asked))
+			}
+			// The month's totals, whatever the report's range and filters.
+			q := asked[1].URL.Query()
+			start, err1 := time.Parse(time.RFC3339, q.Get("start"))
+			end, err2 := time.Parse(time.RFC3339, q.Get("end"))
+			first := func(at time.Time) time.Time { return time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, time.UTC) }
+			if err1 != nil || err2 != nil || len(q) != 4 || q.Get("group_by") != "USAGE_GROUP_BY_PROVIDER" ||
+				!start.Equal(first(before)) && !start.Equal(first(time.Now().UTC())) || !end.After(start) || time.Since(end).Abs() > time.Minute {
+				t.Errorf("the month: %v", q)
+			}
+			// The service never learns of the target.
+			for _, r := range asked {
+				if r.Method != http.MethodGet || r.URL.Path != "/v1/reports/usage" || strings.Contains(r.URL.RawQuery, "target") || slices.Contains(slices.Concat(slices.Collect(maps.Values(r.URL.Query()))...), test.target) {
+					t.Errorf("sent: %s %s", r.Method, r.URL)
+				}
+			}
+		}
+
+		asked = nil
+		if out := c.run("usage"); strings.Contains(out, "Monthly target") || len(asked) != 1 {
+			t.Errorf("without a target: %d requests\n%s", len(asked), out)
+		}
+		// The service's answer stays as it is.
+		plain := c.run("usage", "--json")
+		if asked = nil; c.run("usage", "--json", "--monthly-target", "2000") != plain || len(asked) != 1 {
+			t.Errorf("--json: %d requests", len(asked))
+		}
+		asked = nil
+		for _, bad := range []string{"0", "-5", "NaN", "Inf", "1e-320"} {
+			c.refuses("--monthly-target is an amount in USD above 0", "usage", "--monthly-target="+bad)
+		}
+		c.refuses("invalid argument", "usage", "--monthly-target=lots")
+		if len(asked) != 0 {
+			t.Errorf("%d requests with a bad target", len(asked))
+		}
+	})
 }

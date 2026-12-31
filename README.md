@@ -204,6 +204,8 @@ supply-depot select --provider claude --exclude kim --json
 - `--json` prints the service's answer. With `pools --search` or `--provider` it has only the pools that match.
 - `usage` covers the last 7 days by team, unless `--range`, `--day`, or `--start` and `--end` say otherwise. `—` is not known,
   which is not 0.
+- `usage --monthly-target 2000` also shows this calendar month's cost (UTC) against that amount in USD. It is only shown:
+  the service never learns of it, and it limits nothing.
 - `--page-token` needs the same filters and times as the page before. After a `--range`, give the times that were printed as
   `--start` and `--end`.
 - A command that gets no answer, or is refused, exits with 1. That work may not start is an answer, and exits with 0.
