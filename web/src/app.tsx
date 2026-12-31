@@ -11,10 +11,10 @@ import { Connection } from './status';
 import { Usage } from './usage';
 import './app.css';
 
-const VIEWS: { name: string; icon: IconName; to: Place }[] = [
-  { name: 'Plan', icon: 'pie', to: { view: 'plan' } },
-  { name: 'All pools', icon: 'layers', to: { view: 'pools' } },
-  { name: 'Usage reports', icon: 'bars', to: { view: 'usage', report: START } },
+const VIEWS: { name: string; lead: string; icon: IconName; to: Place }[] = [
+  { name: 'Plan', lead: "Each project's share of your plan", icon: 'pie', to: { view: 'plan' } },
+  { name: 'All pools', lead: 'Remaining headroom across accounts', icon: 'layers', to: { view: 'pools' } },
+  { name: 'Usage reports', lead: 'Tokens and turns by team, project, or agent', icon: 'bars', to: { view: 'usage', report: START } },
 ];
 
 export function App(props: { client: Client; fort?: string; route?: string }) {
@@ -60,6 +60,7 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
     window.removeEventListener('workfort:deep-link', onDeepLink);
   });
 
+  const shown = () => VIEWS.find((view) => view.to.view === place().view)!;
   const report = (): Report => {
     const p = place();
     return p.view === 'usage' ? p.report : START;
@@ -92,8 +93,8 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
         </void-sidebar>
         <void-page width="full" class="depot">
           <void-page-head>
-            <h1>{VIEWS.find((view) => view.to.view === place().view)!.name}</h1>
-            <p class="depot-lead">Each project's share of your plan</p>
+            <h1>{shown().name}</h1>
+            <p class="depot-lead">{shown().lead}</p>
             <void-actions class="depot-state">
               <Connection answer={query()?.answer()} stale={query()?.stale?.()} />
             </void-actions>
