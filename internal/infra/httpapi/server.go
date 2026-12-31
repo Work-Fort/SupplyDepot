@@ -104,7 +104,7 @@ func authenticated(auth Authenticator, next http.Handler) http.Handler {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeError(w, http.StatusUnauthorized, err.Error())
 		case errors.Is(err, app.ErrStore):
-			fail(w, err)
+			fail(w, r, err)
 		default:
 			slog.Error("authentication failed", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal error")

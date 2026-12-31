@@ -158,8 +158,33 @@ type Snapshot struct {
 	Memory   map[WindowKey]WindowMemory
 }
 
+// SessionResponse is what a report over all time needs of a message.
+type SessionResponse struct {
+	At      int64
+	Project string
+	Account string // as the machine names it; "" when not known
+	Tokens  Tokens
+}
+
+// SessionChange is a session that pushes wrote to. Since is the time of the
+// earliest message that is new or changed.
+type SessionChange struct {
+	Key   SessionKey
+	Since int64
+}
+
+// TotalKey is what usage is added up by. Account is as the machine names it;
+// it and Model are "" when not known.
+type TotalKey struct{ Account, Project, Model string }
+
+// TotalsMark is how far totals go. The zero one is before everything.
+type TotalsMark struct {
+	Seq         int64 // of the last message
+	Corrections int64 // how many pushes changed what older messages add up to
+}
+
 // UsageStore keeps every machine's usage. Its reads for routing use indexes
-// only; Snapshot, EachMessage and TokenTotals read the whole history.
+// only; Snapshot, EachResponse and the first TotalsAfter read the whole history.
 type UsageStore interface {
 	// Ingest stores a batch whole or not at all. A row that is there already
 	// stays, except that its machine may correct a message's project, and add
@@ -187,11 +212,19 @@ type UsageStore interface {
 	SessionAccount(ctx context.Context, provider string, key SessionKey, at int64) (account string, after bool, err error)
 	// ProjectUsed reports whether a message of project names one of accounts.
 	ProjectUsed(ctx context.Context, provider, project string, accounts []string) (bool, error)
-	// EachMessage calls f with every message of a provider that names a
-	// session, by session and then time.
-	EachMessage(ctx context.Context, provider string, f func(*Message)) error
-	// TokenTotals adds up a provider's messages by account, project and model.
-	TokenTotals(ctx context.Context, provider string, f func(account, project, model string, t Tokens, last int64)) error
+	// EachResponse calls f with every message of a provider that names a session
+	// and counts, by session, then time, then ID. All pushes up to rev are in it.
+	EachResponse(ctx context.Context, provider string, f func(SessionKey, SessionResponse)) (rev int64, err error)
+	// SessionsAfter are the sessions of a provider that pushes after rev wrote
+	// to, up to and including push now.
+	SessionsAfter(ctx context.Context, provider string, rev int64) (now int64, changes []SessionChange, err error)
+	// SessionResponses calls f with what EachResponse has of one session, from
+	// the moment since on.
+	SessionResponses(ctx context.Context, provider string, key SessionKey, since int64, f func(SessionResponse)) error
+	// TotalsAfter adds up a provider's messages by account, project and model:
+	// those that came in after a mark, or all of them when the new mark has other
+	// Corrections. It calls f once for each key.
+	TotalsAfter(ctx context.Context, provider string, after TotalsMark, f func(TotalKey, ProjectTotal)) (TotalsMark, error)
 	// SaveMemory keeps memory, but no shares of a provider whose Shares count
 	// moved on.
 	SaveMemory(ctx context.Context, memory map[WindowKey]WindowMemory, shares map[string]int64) error

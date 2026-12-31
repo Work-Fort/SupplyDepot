@@ -145,6 +145,9 @@ func TestChangesUseTheIndex(t *testing.T) {
 		"SELECT 1 FROM messages WHERE provider = ? AND project = ? AND account = ? AND session IS NOT NULL AND kind <> 'copy'":                                               {"p", "x", "a"},
 		"SELECT 1 FROM turns WHERE source = ? AND provider = ? AND account = ? AND received_at > ? AND finished_at > ?":                                                      {"m", "p", "a", 1, 1},
 		"DELETE FROM staged_limits WHERE expires_at <= ?": {1},
+		sessionsAfter:    {1, "p"},
+		sessionResponses: {"p", "m", "s", 1},
+		totalsAfter:      {"p", 2, 1},
 	} {
 		var id, parent, unused int
 		var detail string

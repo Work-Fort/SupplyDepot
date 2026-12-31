@@ -72,7 +72,7 @@ func (a *API) usageReport(w http.ResponseWriter, r *http.Request) {
 	values := query(r)
 	q, err := readUsageQuestion(values)
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	p, _ := domain.PrincipalFromContext(r.Context())
@@ -85,7 +85,7 @@ func (a *API) usageReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	case err != nil:
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	write(w, http.StatusOK, reportAnswer(values, answer))
