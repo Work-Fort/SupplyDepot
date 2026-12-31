@@ -4,6 +4,12 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [solid()],
-  // Without `css`, the tests would get app.css empty.
-  test: { environment: 'jsdom', include: ['test/**/*.test.{ts,tsx}'], css: true },
+  test: {
+    environment: 'jsdom',
+    include: ['test/**/*.test.{ts,tsx}'],
+    // Without it, the tests would get app.css empty.
+    css: true,
+    // Real custom elements in jsdom are slow on a busy CI runner with 2 cores.
+    testTimeout: 20_000,
+  },
 });

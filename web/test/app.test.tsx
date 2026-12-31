@@ -152,8 +152,9 @@ async function search(value: string) {
 
 const asked = () => new URL(String(fetched.mock.lastCall![0]), 'http://x');
 
-/** Mounts the UI at a route. `answer` gives a body, or [status, body], or throws. */
+/** Mounts the UI at a route, in place of what was open. `answer` gives a body, or [status, body], or throws. */
 async function open(route: string, answer: (url: string) => unknown) {
+  unmount(el);
   fetched.mockImplementation(answer);
   mount(el, { fort: 'home', apiBase: '/forts/home/api/supply-depot/', connected: true, route });
   await settle();
@@ -595,9 +596,10 @@ describe('usage reports', () => {
     await open('/forts/home/quotas/usage', () => report({ rows: [teamRow('a', 0)], totals: { total: '0', costs: [] } }));
     expect(shares()).toEqual([['—', undefined]]);
 
-    const many = Array.from({ length: 1200 }, (_, i) => teamRow(`t${i}`, 5));
-    await open('/forts/home/quotas/usage', () => report({ rows: many, totals: { total: '6000', costs: [] } }));
-    expect(el.querySelectorAll('tbody void-progress')).toHaveLength(1200);
+    // The most rows the service puts on one page.
+    const many = Array.from({ length: 500 }, (_, i) => teamRow(`t${i}`, 5));
+    await open('/forts/home/quotas/usage', () => report({ rows: many, totals: { total: '2500', costs: [] } }));
+    expect(el.querySelectorAll('tbody void-progress')).toHaveLength(500);
   });
 
   it('shows read-only monthly reference target progress when configured and keeps toolbar within four controls', async () => {
