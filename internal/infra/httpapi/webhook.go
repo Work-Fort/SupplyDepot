@@ -66,6 +66,9 @@ func (a *API) webhook(w http.ResponseWriter, r *http.Request) (fields, error) {
 	turn.Source, turn.EventID = p.Name, id
 	added, err := a.Hub.Turn(r.Context(), turn)
 	if err != nil {
+		if hungUp(r, err) {
+			return nil, err
+		}
 		slog.Error("store a turn", "err", err)
 		return nil, &badRequest{http.StatusServiceUnavailable, "The event couldn't be stored; send it again"}
 	}

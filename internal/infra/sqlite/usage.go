@@ -326,11 +326,7 @@ const (
 // ChangesAfter implements domain.UsageStore.
 func (s *Store) ChangesAfter(ctx context.Context, rev int64) (c domain.Changes, err error) {
 	// Most calls find nothing new, so they don't open a transaction.
-	err = s.read.QueryRowContext(ctx, "SELECT value FROM counters WHERE name = 'rev'").Scan(&c.Rev)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
-	if err != nil || c.Rev == rev {
+	if c.Rev, err = s.lastRev(ctx); err != nil || c.Rev == rev {
 		return c, err
 	}
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -416,30 +412,110 @@ func (s *Store) ProjectUsed(ctx context.Context, provider, project string, accou
 	return used, err
 }
 
-// EachMessage implements domain.UsageStore.
-func (s *Store) EachMessage(ctx context.Context, provider string, f func(*domain.Message)) error {
-	return each(ctx, s.reports, func(rows *sql.Rows) error {
-		m, err := scanMessage(rows)
-		if err == nil {
-			f(&m.Message)
-		}
-		return err
-	}, "SELECT "+messageColumns+" FROM messages WHERE provider = ? AND session IS NOT NULL AND kind <> 'copy' ORDER BY machine, session, at, id", provider)
+const responseColumns = "at, project, account, input, output, cw5m, cw1h, cr"
+
+func responseFields(r *domain.SessionResponse) []any {
+	t := &r.Tokens
+	return []any{&r.At, &r.Project, &r.Account, &t.Input, &t.Output, &t.CacheWrite5m, &t.CacheWrite1h, &t.CacheRead}
 }
 
-// TokenTotals implements domain.UsageStore.
-func (s *Store) TokenTotals(ctx context.Context, provider string, f func(account, project, model string, t domain.Tokens, last int64)) error {
-	return each(ctx, s.reports, func(rows *sql.Rows) error {
-		var account, project, model string
-		var t domain.Tokens
-		var last int64
-		err := rows.Scan(&account, &project, &model, &t.Input, &t.Output, &t.CacheWrite5m, &t.CacheWrite1h, &t.CacheRead, &last)
+func (s *Store) lastRev(ctx context.Context) (rev int64, err error) {
+	err = s.read.QueryRowContext(ctx, "SELECT value FROM counters WHERE name = 'rev'").Scan(&rev)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return rev, err
+}
+
+// EachResponse implements domain.UsageStore.
+func (s *Store) EachResponse(ctx context.Context, provider string, f func(domain.SessionKey, domain.SessionResponse)) (rev int64, err error) {
+	// Read first, so that a push meanwhile is after it.
+	if rev, err = s.lastRev(ctx); err != nil {
+		return 0, err
+	}
+	return rev, each(ctx, s.reports, func(rows *sql.Rows) error {
+		var key domain.SessionKey
+		var r domain.SessionResponse
+		err := rows.Scan(append([]any{&key.Machine, &key.Session}, responseFields(&r)...)...)
 		if err == nil {
-			f(account, project, model, t, last)
+			f(key, r)
 		}
 		return err
-	}, `SELECT account, project, IFNULL(model, ''), sum(input), sum(output), sum(cw5m), sum(cw1h), sum(cr), max(at)
-		FROM messages WHERE provider = ? AND kind <> 'copy' GROUP BY 1, 2, 3`, provider)
+	}, "SELECT machine, session, "+responseColumns+` FROM messages
+		WHERE provider = ? AND session IS NOT NULL AND kind <> 'copy' ORDER BY machine, session, at, id`, provider)
+}
+
+const sessionsAfter = `SELECT machine, session, min(at) FROM messages INDEXED BY messages_rev
+	WHERE rev > ? AND provider = ? AND session IS NOT NULL GROUP BY machine, session`
+
+// SessionsAfter implements domain.UsageStore.
+func (s *Store) SessionsAfter(ctx context.Context, provider string, rev int64) (now int64, changes []domain.SessionChange, err error) {
+	// Read first, as in EachResponse.
+	if now, err = s.lastRev(ctx); err != nil || now == rev {
+		return now, nil, err
+	}
+	err = each(ctx, s.read, func(rows *sql.Rows) error {
+		var c domain.SessionChange
+		err := rows.Scan(&c.Key.Machine, &c.Key.Session, &c.Since)
+		changes = append(changes, c)
+		return err
+	}, sessionsAfter, rev, provider)
+	return now, changes, err
+}
+
+const sessionResponses = "SELECT " + responseColumns + ` FROM messages INDEXED BY messages_history
+	WHERE provider = ? AND machine = ? AND session = ? AND at >= ? AND kind <> 'copy' ORDER BY at, id`
+
+// SessionResponses implements domain.UsageStore.
+func (s *Store) SessionResponses(ctx context.Context, provider string, key domain.SessionKey, since int64, f func(domain.SessionResponse)) error {
+	return each(ctx, s.read, func(rows *sql.Rows) error {
+		var r domain.SessionResponse
+		err := rows.Scan(responseFields(&r)...)
+		if err == nil {
+			f(r)
+		}
+		return err
+	}, sessionResponses, provider, key.Machine, key.Session, since)
+}
+
+const (
+	totalsOf  = "SELECT account, project, IFNULL(model, ''), sum(input), sum(output), sum(cw5m), sum(cw1h), sum(cr), max(at) FROM messages "
+	totalsAll = totalsOf + "WHERE provider = ?1 AND kind <> 'copy' AND seq <= ?2 GROUP BY 1, 2, 3"
+	// Messages are never deleted, so newer ones have higher numbers. Left to
+	// itself, SQLite reads all of the provider's.
+	totalsAfter = totalsOf + "NOT INDEXED WHERE provider = ?1 AND kind <> 'copy' AND seq <= ?2 AND seq > ?3 GROUP BY 1, 2, 3"
+)
+
+// TotalsAfter implements domain.UsageStore.
+func (s *Store) TotalsAfter(ctx context.Context, provider string, after domain.TotalsMark, f func(domain.TotalKey, domain.ProjectTotal)) (mark domain.TotalsMark, err error) {
+	tx, err := s.reports.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return mark, err
+	}
+	defer tx.Rollback() //nolint:errcheck // it only reads
+	// Whatever makes the held shares wrong is what changes older totals.
+	if err := tx.QueryRowContext(ctx, `SELECT IFNULL((SELECT max(seq) FROM messages), 0),
+		IFNULL((SELECT value FROM counters WHERE name = ?), 0)`, sharesCounter+provider).Scan(&mark.Seq, &mark.Corrections); err != nil {
+		return mark, err
+	}
+	if mark == after {
+		return mark, nil
+	}
+	query, args := totalsAll, []any{provider, mark.Seq}
+	if after.Seq > 0 && mark.Corrections == after.Corrections {
+		query, args = totalsAfter, append(args, after.Seq)
+	}
+	return mark, each(ctx, tx, func(rows *sql.Rows) error {
+		var key domain.TotalKey
+		var total domain.ProjectTotal
+		t := &total.Tokens
+		err := rows.Scan(&key.Account, &key.Project, &key.Model, &t.Input, &t.Output, &t.CacheWrite5m, &t.CacheWrite1h, &t.CacheRead, &total.LastActive)
+		if err == nil {
+			total.Project = key.Project
+			f(key, total)
+		}
+		return err
+	}, query, args...)
 }
 
 // SaveMemory implements domain.UsageStore.

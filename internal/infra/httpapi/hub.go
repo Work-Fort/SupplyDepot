@@ -44,7 +44,7 @@ func (a *API) answer(do operation) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		answer, err := do(w, r)
 		if err != nil {
-			fail(w, err)
+			fail(w, r, err)
 			return
 		}
 		if answer != nil {
@@ -62,7 +62,7 @@ func (a *API) allowed(w http.ResponseWriter, r *http.Request, wanted ...domain.C
 		err = forbidden(p, "do this")
 	}
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 	}
 	return err == nil
 }
@@ -90,7 +90,17 @@ func (a *API) authorizePush(ctx context.Context, p domain.Principal, b *domain.B
 	return nil
 }
 
-func fail(w http.ResponseWriter, err error) {
+// statusHungUp is what the metrics count a request as whose caller didn't wait
+// for the answer. nginx has it so too.
+const statusHungUp = 499
+
+// hungUp reports whether err is only that the caller left. The service's own
+// timeouts and failures aren't, even if the caller left as well.
+func hungUp(r *http.Request, err error) bool {
+	return r.Context().Err() != nil && errors.Is(err, context.Canceled)
+}
+
+func fail(w http.ResponseWriter, r *http.Request, err error) {
 	var bad *badRequest
 	var unknown *app.UnknownError
 	switch {
@@ -101,6 +111,9 @@ func fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, app.ErrBudgets):
 		slog.Error("read the budgets", "err", err)
 		writeError(w, http.StatusServiceUnavailable, "The hub can't read its budgets")
+	case hungUp(r, err):
+		slog.Debug("the caller hung up", "path", r.URL.Path)
+		writeError(w, statusHungUp, "The caller hung up")
 	default:
 		slog.Error("request failed", "err", err)
 		writeError(w, http.StatusServiceUnavailable, app.ErrStore.Error())
@@ -134,6 +147,9 @@ func (a *API) ingest(w http.ResponseWriter, r *http.Request) (fields, error) {
 	}
 	count, err := a.Hub.Ingest(r.Context(), b)
 	if err != nil {
+		if hungUp(r, err) {
+			return nil, err
+		}
 		slog.Error("store a push", "err", err)
 		return nil, &badRequest{http.StatusServiceUnavailable, "The hub couldn't store the push; send it again"}
 	}

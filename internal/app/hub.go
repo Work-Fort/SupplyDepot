@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Work-Fort/SupplyDepot/internal/domain"
@@ -46,20 +47,48 @@ type Hub struct {
 	store     domain.UsageStore
 	providers []domain.Provider
 	ledger    *ledger
+	histories map[string]*history // by provider, but for domain.TokenProvider
+	tokens    *tokenHistory       // that one's
 	now       func() time.Time
 }
 
 // NewHub returns a Hub over store. now is the clock.
 func NewHub(store domain.UsageStore, now func() time.Time) *Hub {
-	return &Hub{store: store, providers: domain.Providers(), ledger: newLedger(store), now: now}
+	h := &Hub{store: store, providers: domain.Providers(), ledger: newLedger(store), histories: map[string]*history{},
+		tokens: &tokenHistory{store: store, provider: domain.TokenProvider}, now: now}
+	for i := range h.providers {
+		if id := h.providers[i].ID; id != domain.TokenProvider {
+			h.histories[id] = newHistory(store, id)
+		}
+	}
+	return h
 }
 
 // Warm reads the recent usage, so that the first question doesn't wait for it.
 func (h *Hub) Warm(ctx context.Context) error { return h.ledger.refresh(ctx, h.now().UnixMilli()) }
 
-// Run stores what reports remember from time to time, and once more when ctx
-// ends.
+// warmHistories reads the whole history, which nothing but Status waits for.
+func (h *Hub) warmHistories(ctx context.Context) {
+	warm := []func(context.Context) error{h.tokens.warm}
+	for _, history := range h.histories {
+		warm = append(warm, history.warm)
+	}
+	for _, f := range warm {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := f(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("read the history", "err", err) // the first question tries again
+		}
+	}
+}
+
+// Run reads the history ahead of the first question about it. It stores what
+// reports remember from time to time, and once more when ctx ends.
 func (h *Hub) Run(ctx context.Context) {
+	var warming sync.WaitGroup
+	defer warming.Wait()
+	warming.Go(func() { h.warmHistories(ctx) })
 	tick := time.NewTicker(flushEvery)
 	defer tick.Stop()
 	for done := false; !done; {
@@ -467,81 +496,23 @@ func (h *Hub) Status(ctx context.Context, provider, account string) (*StatusAnsw
 	h.ledger.mu.RUnlock()
 	totals := []domain.ProjectTotal{}
 	if known {
-		if totals, err = h.totals(ctx, provider, account, from, v.aliases); err != nil {
-			return nil, err
+		if history := h.histories[provider]; history != nil { // else there is no such provider to report on
+			if totals, err = history.totals(ctx, account, from, v.aliases); err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrStore, err)
+			}
 		}
 	}
 	a.Report, err = h.report(ctx, v, b, provider, account, "", totals)
 	return a, err
 }
 
-// totals adds up what each project ever used of an account, which first
-// answered at from. Responses that don't name theirs go by the session, as in
-// the ledger.
-func (h *Hub) totals(ctx context.Context, provider, account string, from int64, aliases domain.Aliases) ([]domain.ProjectTotal, error) {
-	totals := map[string]*domain.ProjectTotal{}
-	add := func(m *domain.Message, owner string, guess bool) {
-		if owner == "" || aliases.Of(owner) != account || (guess && m.At < from) {
-			return
-		}
-		t := totals[m.Project]
-		if t == nil {
-			t = &domain.ProjectTotal{Project: m.Project}
-			totals[m.Project] = t
-		}
-		t.Tokens.Add(m.Tokens)
-		t.LastActive = max(t.LastActive, m.At)
-	}
-	var key domain.SessionKey
-	var moment []domain.Message // those of one session and millisecond
-	var before []domain.Message // those before the session's first account
-	owner := ""
-	flush := func() {
-		for i := range moment {
-			if moment[i].Account != "" {
-				owner = moment[i].Account
-			}
-		}
-		if owner == "" {
-			before = append(before, moment...)
-		} else {
-			for i := range before {
-				add(&before[i], owner, true)
-			}
-			before = before[:0]
-			for i := range moment {
-				add(&moment[i], owner, false)
-			}
-		}
-		moment = moment[:0]
-	}
-	err := h.store.EachMessage(ctx, provider, func(m *domain.Message) {
-		next := domain.SessionKey{Machine: m.Machine, Session: *m.Session}
-		if len(moment) > 0 && (next != key || m.At != moment[0].At) {
-			flush()
-		}
-		if next != key {
-			key, owner, before = next, "", before[:0]
-		}
-		moment = append(moment, *m)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrStore, err)
-	}
-	flush()
-	list := make([]domain.ProjectTotal, 0, len(totals))
-	for _, t := range totals {
-		list = append(list, *t)
-	}
-	return list, nil
-}
-
 func (h *Hub) tokenStatus(ctx context.Context, v *view, a *StatusAnswer, account string) (*StatusAnswer, error) {
 	a.Pool = v.pool(domain.TokenProvider, account)
 	projects := map[string]*domain.ProjectUsage{}
 	known := v.accounts(domain.TokenProvider)
-	err := h.store.TokenTotals(ctx, domain.TokenProvider, func(name, project, model string, t domain.Tokens, last int64) {
-		if name = v.aliases.Of(name); name == "" {
+	err := h.tokens.each(ctx, func(key domain.TotalKey, t domain.ProjectTotal) {
+		name, project, model := v.aliases.Of(key.Account), t.Project, key.Model
+		if name == "" {
 			name = "unknown"
 		}
 		known[name] = true
@@ -553,13 +524,13 @@ func (h *Hub) tokenStatus(ctx context.Context, v *view, a *StatusAnswer, account
 			p = &domain.ProjectUsage{Path: project, Name: project, ByModel: map[string]*domain.Tokens{}}
 			projects[project] = p
 		}
-		p.Total.Add(t)
-		p.LastActive = max(p.LastActive, last)
+		p.Total.Add(t.Tokens)
+		p.LastActive = max(p.LastActive, t.LastActive)
 		if model != "" {
 			if p.ByModel[model] == nil {
 				p.ByModel[model] = &domain.Tokens{}
 			}
-			p.ByModel[model].Add(t)
+			p.ByModel[model].Add(t.Tokens)
 		}
 	})
 	if err != nil {

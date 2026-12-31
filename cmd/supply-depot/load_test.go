@@ -140,12 +140,16 @@ func TestRoutingUnderLoad(t *testing.T) {
 			}
 		}
 	})
-	running.Go(func() { // the reads of the whole history must not get in the way either
+	const status = "/v1/status?provider=claude&account=account-1"
+	var statusTimes []time.Duration
+	running.Go(func() { // reports over the whole history must not get in the way either
 		for time.Now().Before(end) {
-			if _, err := send("GET", "/v1/status?provider=claude&account=account-1", ""); err != nil {
+			took, err := send("GET", status, "")
+			if err != nil {
 				t.Error(err)
 				return
 			}
+			statusTimes = append(statusTimes, took)
 		}
 	})
 	times := make([][]time.Duration, len(asked))
@@ -175,6 +179,22 @@ func TestRoutingUnderLoad(t *testing.T) {
 		}
 	}
 	t.Logf("pushes of 100: %v; turns: %d", pushes, turns)
+	slices.Sort(statusTimes)
+	if len(statusTimes) > 0 {
+		t.Logf("%s: %d answers, median %v, worst %v", status, len(statusTimes), statusTimes[len(statusTimes)/2], statusTimes[len(statusTimes)-1])
+	}
+	quickest := time.Hour // of a few, since the machine may be busy with something else
+	for range 10 {
+		took, err := send("GET", status, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		quickest = min(quickest, took)
+	}
+	t.Logf("%s: quickest after the load %v", status, quickest)
+	if quickest > 100*time.Millisecond {
+		t.Errorf("%s took %v", status, quickest)
+	}
 	if min(slices.Min(pushes), turns) < 5 {
 		t.Errorf("few pushes or turns got through: %v, %d", pushes, turns)
 	}

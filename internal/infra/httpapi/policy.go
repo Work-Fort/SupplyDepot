@@ -49,7 +49,7 @@ func (a *API) policyRoutes(mux *http.ServeMux) {
 			p, _ := domain.PrincipalFromContext(r.Context())
 			code, answer, err := do(r, p)
 			if err != nil {
-				failPolicy(w, err)
+				failPolicy(w, r, err)
 				return
 			}
 			body, err := wire.Marshal(answer)
@@ -74,7 +74,7 @@ func (a *API) policyRoutes(mux *http.ServeMux) {
 	route("POST /rollback", domain.CapPolicyAdmin, a.policyRollback)
 }
 
-func failPolicy(w http.ResponseWriter, err error) {
+func failPolicy(w http.ResponseWriter, r *http.Request, err error) {
 	var notAllowed *app.NotAllowedError
 	switch {
 	case errors.As(err, &notAllowed):
@@ -84,7 +84,7 @@ func failPolicy(w http.ResponseWriter, err error) {
 	case errors.Is(err, app.ErrNoRevision):
 		writeError(w, http.StatusNotFound, "There is no such revision of the policy")
 	default:
-		fail(w, err)
+		fail(w, r, err)
 	}
 }
 
