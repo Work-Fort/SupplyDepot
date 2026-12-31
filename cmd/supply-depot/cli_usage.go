@@ -3,9 +3,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
 	"net/url"
 	"strconv"
 	"strings"
@@ -13,6 +16,7 @@ import (
 
 	allotv1 "github.com/Work-Fort/Proto/gen/go/workfort/allot/v1"
 	"github.com/Work-Fort/Proto/wire"
+	"github.com/dustin/go-humanize"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -44,6 +48,7 @@ func usageCommand() *cobra.Command {
 	var window usageWindow
 	var by string
 	var allColumns bool
+	var target float64
 	var question allotv1.UsageReportRequest
 	cmd := clientCommand("usage", "Report who used what", func(cmd *cobra.Command, c *client) ([]byte, string, error) {
 		label := ""
@@ -58,6 +63,10 @@ func usageCommand() *cobra.Command {
 		}
 		if question.Account != "" && question.Provider == "" {
 			return nil, "", errors.New("--account needs --provider")
+		}
+		hasTarget := cmd.Flags().Changed("monthly-target")
+		if hasTarget && (!(target >= 0.005) || math.IsInf(target, 0)) { // NaN, and what rounds to $0.00, aren't amounts either
+			return nil, "", errors.New("--monthly-target is an amount in USD above 0")
 		}
 		start, end, err := window.times(time.Now())
 		if err != nil {
@@ -74,7 +83,18 @@ func usageCommand() *cobra.Command {
 		}
 		var answer allotv1.UsageReportResponse
 		raw, err := c.get(cmd.Context(), "/v1/reports/usage", query, &answer)
-		return raw, fmt.Sprintf("From %s to %s\n", query.Get("start"), query.Get("end")) + usageText(&answer, label, allColumns), err
+		if err != nil {
+			return nil, "", err
+		}
+		text := fmt.Sprintf("From %s to %s\n", query.Get("start"), query.Get("end"))
+		if asJSON, _ := cmd.Flags().GetBool("json"); hasTarget && !asJSON {
+			spent, err := monthCosts(cmd.Context(), c, time.Now())
+			if err != nil {
+				return nil, "", err
+			}
+			text += targetText(target, spent)
+		}
+		return raw, text + usageText(&answer, label, allColumns), nil
 	})
 	flags := cmd.Flags()
 	flags.StringVar(&window.span, "range", "7d", "time until now: 24h, 7d or 30d")
@@ -96,6 +116,7 @@ func usageCommand() *cobra.Command {
 	}
 	flags.Int32Var(&question.PageSize, "page-size", 0, "most rows on a page (default: the service's)")
 	flags.StringVar(&question.PageToken, "page-token", "", "next page token of the page before; needs the same times and filters")
+	flags.Float64Var(&target, "monthly-target", 0, "monthly amount in USD to show this month's cost against; read-only, does not limit usage")
 	flags.BoolVar(&allColumns, "all-columns", false, "show every column")
 	return cmd
 }
@@ -134,6 +155,65 @@ func (w usageWindow) times(now time.Time) (start, end time.Time, err error) {
 	}
 	end = now.UTC().Truncate(time.Millisecond) // what the service counts in
 	return end.Add(-long), end, nil
+}
+
+// monthCosts asks what all usage since the start of the calendar month in UTC
+// cost, whatever the report itself is of. The rows aren't needed.
+func monthCosts(ctx context.Context, c *client, now time.Time) ([]*allotv1.UsageCost, error) {
+	end := now.UTC().Truncate(time.Millisecond)
+	start := time.Date(end.Year(), end.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if !end.After(start) {
+		end = start.Add(time.Millisecond)
+	}
+	query, err := usageQuery(&allotv1.UsageReportRequest{Start: timestamppb.New(start), End: timestamppb.New(end),
+		GroupBy: allotv1.UsageGroupBy_USAGE_GROUP_BY_PROVIDER, PageSize: 1})
+	if err != nil {
+		return nil, err
+	}
+	var answer allotv1.UsageReportResponse
+	_, err = c.get(ctx, "/v1/reports/usage", query, &answer)
+	return answer.GetTotals().GetCosts(), err
+}
+
+// targetText sets what was spent against a target in dollars, which costs in
+// another currency can't be.
+func targetText(target float64, spent []*allotv1.UsageCost) string {
+	if len(spent) != 1 || spent[0].Currency != "USD" {
+		return fmt.Sprintf("Monthly target: %s of %s\n", unknown, dollars(target))
+	}
+	used := float64(spent[0].GetMicros()) / 1e6
+	return fmt.Sprintf("Monthly target: %s of %s (%s)\n", dollars(used), dollars(target), tenths(used/target*100))
+}
+
+func dollars(v float64) string {
+	whole, cents, _ := strings.Cut(strconv.FormatFloat(v, 'f', 2, 64), ".")
+	n, _ := new(big.Int).SetString(whole, 10) // what FormatFloat writes is a number
+	return "$" + humanize.BigComma(n) + "." + cents
+}
+
+// tenths is a percentage with one decimal, rounded as the web UI's toFixed does:
+// halves go up, where fmt takes them to the even digit.
+func tenths(v float64) string {
+	return new(big.Rat).SetFloat64(v).FloatString(1) + "%"
+}
+
+// shareOf is a row's percentage of the report's total: of its cost where that is
+// in one currency, otherwise of its tokens. It is unknown when either is.
+func shareOf(row, totals *allotv1.UsageMetrics) string {
+	part, whole := row.Total, totals.GetTotal()
+	if len(totals.Costs) == 1 && totals.Costs[0].GetMicros() != 0 {
+		part, whole = nil, totals.Costs[0].GetMicros()
+		for _, c := range row.Costs {
+			if c.Currency == totals.Costs[0].Currency {
+				part = c.Micros
+				break
+			}
+		}
+	}
+	if part == nil || whole == 0 {
+		return unknown
+	}
+	return tenths(float64(*part) / float64(whole) * 100)
 }
 
 // usageQuery writes q as the query of a request: its fields by their Proto
@@ -187,7 +267,7 @@ func usageText(a *allotv1.UsageReportResponse, label string, allColumns bool) st
 	if len(a.Rows) == 0 {
 		b.WriteString("No usage that you may see matches this.\n")
 	} else {
-		head := []string{label}
+		head := []string{label, "SHARE"}
 		for _, c := range usageColumns {
 			if c.brief || allColumns {
 				head = append(head, c.name)
@@ -199,7 +279,7 @@ func usageText(a *allotv1.UsageReportResponse, label string, allColumns bool) st
 			if metrics == nil {
 				metrics = &allotv1.UsageMetrics{}
 			}
-			row := []string{keyText(r.Key)}
+			row := []string{keyText(r.Key), shareOf(metrics, totals)}
 			for _, c := range usageColumns {
 				if c.brief || allColumns {
 					row = append(row, c.of(metrics))
