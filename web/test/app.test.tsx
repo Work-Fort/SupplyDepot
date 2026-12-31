@@ -221,6 +221,40 @@ describe('the page', () => {
     expect([...page.children].map((c) => c.getAttribute('aria-label') ?? c.localName)).toEqual(['void-page-head', view]);
   });
 
+  it('uses full page width and keeps Recommended as the only pool badge', async () => {
+    const windows = [{ window: 'weekly', percent: 100, resetsAt: NOW + 120 * MINUTE, at: NOW, label: 'Weekly', tokens: 500, estimated: true }];
+    const limited = { limited: true, retryAt: NOW + 30 * MINUTE, windows };
+    const old = { fresh: false, stale: true, updatedAt: NOW - 600 * MINUTE };
+    const flat = (e: Element) => e.textContent!.replace(/\s+/g, ' ').trim();
+
+    for (const [more, reading] of [
+      [limited, ['success', 'Fresh · 5 min ago']],
+      [{ ...limited, ...old }, ['warning', 'Stale · 10 h ago']],
+    ] as const) {
+      const list = { ...pools(pool('a', more), pool('b', more)), recommended: 'claude:a' };
+      const check = (where: Element, badges: string[]) => {
+        expect([...where.querySelectorAll('void-badge')].map(flat)).toEqual(badges);
+        expect([...where.querySelectorAll('void-state')].map((s) => [s.getAttribute('color'), flat(s)])).toEqual([reading, ['error', 'Limit reached · 30 min left']]);
+        const estimated = where.querySelector('[title="Estimated from a configured token cap"]')!;
+        expect(flat(estimated)).toBe('Estimated');
+        expect([estimated.localName, estimated.className]).toEqual(['span', 'depot-muted']);
+      };
+
+      await open('/forts/home/quotas', plan(undefined, list));
+      expect(el.querySelector('void-page')!.getAttribute('width')).toBe('full');
+      check(el.querySelector('.depot-plan')!, ['Recommended']);
+
+      await open('/forts/home/quotas/pools', () => list);
+      expect(el.querySelector('void-page')!.getAttribute('width')).toBe('full');
+      const [a, b] = el.querySelectorAll('void-card');
+      check(a!, ['Recommended']);
+      check(b!, []);
+    }
+
+    await open('/forts/home/quotas/usage', () => report());
+    expect(el.querySelector('void-page')!.getAttribute('width')).toBe('full');
+  });
+
   it('leaves the spacing of the page to the theme', () => {
     // Rules of ours are in no cascade layer, so any of these would win from the theme's.
     expect(css).not.toMatch(/(padding|max-(width|inline-size))[a-z-]*:/);

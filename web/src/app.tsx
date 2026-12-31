@@ -54,7 +54,7 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
   };
   return (
     <NavContext value={nav}>
-      <void-page width="wide" class="depot">
+      <void-page width="full" class="depot">
         <void-page-head>
           <h1>Quotas</h1>
           <p class="depot-lead">Each project's share of your plan</p>

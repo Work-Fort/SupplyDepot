@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Two things can be wrong with what is on screen, and they are told apart: the
 // service can't be reached (Connection and Unreachable), or it can, but has heard
-// nothing new from the machines ("Stale", in the head or on the badges of the views).
+// nothing new from the machines ("Stale", in the head or in the views).
 import { Show } from 'solid-js';
 import { clock } from './format';
 import type { Answer } from './query';
