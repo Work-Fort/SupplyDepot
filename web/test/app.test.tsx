@@ -230,6 +230,7 @@ describe('the page', () => {
     const links = () => [...el.querySelectorAll<HTMLAnchorElement>('void-shell[nav="side"] > void-sidebar > void-nav-links > a')];
     const link = (label: string) => links().find((a) => flat(a).startsWith(label))!;
     const current = () => [...el.querySelectorAll('void-sidebar [aria-current]')].map((a) => [flat(a), a.getAttribute('aria-current')]);
+    const headings = () => [...el.querySelectorAll('h1')].map(flat);
     const answer = (url: string) => (url.includes('/v1/usage') ? report() : plan(undefined, pools(pool('a'), pool('b')))(url));
 
     await open('/forts/home/quotas/usage', answer);
@@ -241,6 +242,7 @@ describe('the page', () => {
       '/forts/home/quotas/usage?range=7d&by=flow_team_id',
     ]);
     expect(current()).toEqual([['Usage reports', 'page']]);
+    expect(headings()).toEqual(['Usage reports']);
     const sidebar = el.querySelector('void-sidebar')!;
     expect([sidebar.getAttribute('role'), sidebar.getAttribute('aria-label')]).toEqual(['navigation', 'Quotas']);
     expect(flat(sidebar.querySelector('void-brand')!)).toBe('Quotas');
@@ -252,18 +254,22 @@ describe('the page', () => {
     await settle();
     expect(window.location.pathname).toBe('/forts/home/quotas/pools');
     expect(current()).toEqual([['All pools 2', 'page']]);
+    expect(headings()).toEqual(['All pools']);
     link('Plan').click();
     await settle();
     expect(current()).toEqual([['Plan', 'page']]);
+    expect(headings()).toEqual(['Plan']);
 
     // The address leads the sidebar too: the browser's Back, and Scope's deep links.
     window.history.replaceState(null, '', '/forts/home/quotas/pools');
     window.dispatchEvent(new PopStateEvent('popstate'));
     await settle();
     expect(current()).toEqual([['All pools 2', 'page']]);
+    expect(headings()).toEqual(['All pools']);
     window.dispatchEvent(new CustomEvent('workfort:deep-link', { detail: { serviceRoute: '/quotas', path: '/quotas/usage' } }));
     await settle();
     expect(current()).toEqual([['Usage reports', 'page']]);
+    expect(headings()).toEqual(['Usage reports']);
 
     expect(el.querySelectorAll('void-nav-menu')).toHaveLength(0);
     expect(el.querySelectorAll('void-page nav, void-page void-nav-links')).toHaveLength(0);
@@ -273,6 +279,7 @@ describe('the page', () => {
     link('All pools').click();
     await settle();
     expect(current()).toEqual([['All pools', 'page']]);
+    expect(headings()).toEqual(['All pools']);
   });
 
   it('uses full page width and keeps Recommended as the only pool badge', async () => {

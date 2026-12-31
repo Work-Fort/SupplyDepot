@@ -92,7 +92,7 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
         </void-sidebar>
         <void-page width="full" class="depot">
           <void-page-head>
-            <h1>Quotas</h1>
+            <h1>{VIEWS.find((view) => view.to.view === place().view)!.name}</h1>
             <p class="depot-lead">Each project's share of your plan</p>
             <void-actions class="depot-state">
               <Connection answer={query()?.answer()} stale={query()?.stale?.()} />
