@@ -22,7 +22,7 @@ func TestQuotasCommand(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	const manifest = `{"version":1,"commands":[{"name":"quotas","description":"Show account quota headroom, pacing, and reset times",` +
+	const manifest = `{"version":1,"commands":[{"name":"quotas","description":"See how much of each account is used",` +
 		`"usage":"/quotas","shareable":true,"action":{"kind":"markdown","endpoint":"/v1/commands/quotas","title":"Quotas"}}]}`
 	if got := ask("/v1/commands", "no-cache"); got != manifest {
 		t.Errorf("manifest: %s", got)
@@ -37,7 +37,8 @@ func TestQuotasCommand(t *testing.T) {
 		"readings": []obj{{"provider": "claude", "account": "kim", "ts": now, "source": "line", "window": "weekly", "percent": 0, "resetsAt": now + 24*hourMS}}})
 	got := ask("/v1/commands/quotas", "no-store")
 	for _, want := range []string{
-		`"title":"kim","subtitle":"claude","meters":[{"label":"weekly","percent":0,"target_percent":85.71,"detail":"0% used, 86 points under pace","tone":"success","resets_at":"`,
+		`"title":"kim","subtitle":"claude","meters":[{"label":"weekly","percent":0,"target_percent":85.71,"detail":"0% used","tone":"success","resets_at":"`,
+		`"state":"Under pace","target_hint":"86 points under pace"}`,
 		`{"label":"Last 5 hours","detail":"10 tokens used","tone":"neutral"}`,
 		`"observed_at":"`, `"route":"/"`, `| kim (claude) | 100% | weekly | 0% used |`,
 	} {
