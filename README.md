@@ -80,15 +80,15 @@ only access keys and super admins may do anything.
 | `usage:read` | `/v1/status`, `/v1/budget`, `/v1/select`, everyone's usage reports, and `pools:read` |
 | `reports:read` | `/v1/reports/usage`, but only of the caller's own Hive teams, and for an agent what it sent with its own certificate |
 | `policy:read` | reading and evaluating the policy |
-| `policy:operate` | routine changes to it, and `policy:read` |
-| `policy:admin` | any change to it, and rolling back |
+| `policy:operate` | any change to it but granting or revoking `policy:admin`, rolling back, and `policy:read` |
+| `policy:admin` | any change to it, `policy:admin` rights included, and rolling back |
 | `*` | all of these, `policy:admin` included |
 
 - A bare name is a certificate's, and so is `*`: every certificate. Users are `user:<sub>`, or `user:*` for all.
 - `team:<slug>` is a Hive team, agents and users. It applies while Hive confirmed its members within the last 15 minutes.
-- Holders of `policy:operate` can't touch privileged (`policy:*` and `limits:push`) capabilities, a rule or group that applies to any
-  admin, a test, or other services' keys in the document. Those take `policy:admin` or a super admin.
-- A wildcard such as `allot:*:push` doesn't include privileged capabilities; only `*` does.
+- Holders of `policy:operate` can't add, change or remove a rule that grants `policy:admin` (`*` does too), or a group that
+  such a rule names, and can't roll back across such a change. That takes `policy:admin` or a super admin.
+- A wildcard such as `allot:*:push` doesn't include privileged (`policy:*` and `limits:push`) capabilities; only `*` does.
 - A push is refused as a whole, and nothing of it is stored, unless the caller may push every part of it.
 - Shared bundles are not supported and are refused.
 
@@ -133,7 +133,7 @@ An orchestrator such as Flow learns that an account is at its limit without usin
 report that in the `limits` of `POST /v1/ingest`, and the limit applies at once, without proof of use.
 
 - The capability is for limits only: a push that also has messages or readings needs their capabilities too, else it gets
-  `403`. Grant it by its name; only `policy:admin` can. `*` includes it, so the rules here apply to holders of `*` too.
+  `403`. Grant it by its name; `policy:operate` is enough to do so. `*` includes it, so the rules here apply to holders of `*` too.
 - `machine` is the caller's own name, and may be left out. Any other name gets `403`.
 - Each limit has to say when it ends: `resetsAt` if that is after `ts`, else `retryAt`. One without an end, or whose end
   has passed, is counted as `refused`. There is no default of 5 hours, not even on `openai-chatgpt`.

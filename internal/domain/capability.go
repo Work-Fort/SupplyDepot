@@ -27,7 +27,8 @@ const (
 	// CapReports is for one's own teams only; CapRead is for everyone's usage.
 	CapReports    Capability = "allot:reports:read"
 	CapPolicyRead Capability = "allot:policy:read"
-	// CapPolicyOperate is the delegated admin's: routine changes only.
+	// CapPolicyOperate is the delegated admin's: every change to the policy but
+	// granting or revoking CapPolicyAdmin.
 	CapPolicyOperate Capability = "allot:policy:operate"
 	CapPolicyAdmin   Capability = "allot:policy:admin"
 )
@@ -39,7 +40,9 @@ type CapabilityInfo struct {
 	Label       string
 	Description string
 	Category    string
-	// Privileged ones are only a policy admin's to hand out.
+	// Privileged ones have to be granted by name or by "*": other wildcards
+	// leave them out, an access key never has them, and a hub's "*" doesn't
+	// become them. Who edits the policy sees them marked.
 	Privileged bool
 	// Implies are what its holders may do besides.
 	Implies []Capability
@@ -63,12 +66,12 @@ var capabilities = []CapabilityInfo{
 		Description: "Read the usage reports of one's own Hive teams, and an agent its own."},
 	{Name: CapPolicyRead, Aliases: []string{"policy:read"}, Label: "Read the policy", Category: "Policy", Privileged: true,
 		Description: "See who may do what, and every earlier version of it."},
-	{Name: CapPolicyOperate, Aliases: []string{"policy:operate"}, Label: "Make routine policy changes", Category: "Policy",
+	{Name: CapPolicyOperate, Aliases: []string{"policy:operate"}, Label: "Manage the policy", Category: "Policy",
 		Privileged: true, Implies: []Capability{CapPolicyRead},
-		Description: "Change rules and groups that touch no admin and no privileged permission."},
+		Description: "Change rules, groups, and tests, and roll back revisions, except granting or revoking policy admin rights."},
 	{Name: CapPolicyAdmin, Aliases: []string{"policy:admin"}, Label: "Administer the policy", Category: "Policy",
 		Privileged: true, Implies: []Capability{CapPolicyOperate, CapPolicyRead},
-		Description: "Change anything in the policy, admins included, and roll it back."},
+		Description: "Change anything in the policy, including granting or revoking policy admin rights, and roll it back."},
 }
 
 // FindCapability finds a capability by its name or an alias.
@@ -100,8 +103,6 @@ func gives(grant string, c Capability) bool {
 	})
 }
 
-// privileged reports whether a grant gives anything that only a policy admin
-// may hand out.
-func privileged(grant string) bool {
-	return slices.ContainsFunc(capabilities, func(info CapabilityInfo) bool { return info.Privileged && info.named(grant) })
-}
+// grantsPolicyAdmin reports whether a grant, as a rule writes it, makes its
+// holder a policy admin.
+func grantsPolicyAdmin(grant string) bool { return gives(grant, CapPolicyAdmin) }

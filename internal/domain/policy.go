@@ -27,6 +27,15 @@ type PolicyGroup struct {
 	Members []string
 }
 
+// groupMembers are the entries of a group, or nil when there is none.
+func (p Policy) groupMembers(name string) []string {
+	i := slices.IndexFunc(p.Groups, func(g PolicyGroup) bool { return g.Name == name })
+	if i < 0 {
+		return nil
+	}
+	return p.Groups[i].Members
+}
+
 // PolicyRule gives capabilities, as written, to principals.
 type PolicyRule struct {
 	ID           string   `json:"id,omitempty"`

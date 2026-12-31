@@ -5,8 +5,6 @@ package domain
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"reflect"
 	"slices"
 	"strings"
 )
@@ -37,7 +35,6 @@ type PolicyIssue struct {
 type PolicyDocument struct {
 	Policy Policy
 	text   string
-	other  map[string]any // what the keys that aren't this service's hold
 }
 
 // Text is the document as it was written.
@@ -88,7 +85,7 @@ func (r *policyReader) document(codec PolicyCodec) *PolicyDocument {
 		r.bad(nil, codeSyntax, "", "%s", err)
 		return nil
 	}
-	d := &PolicyDocument{text: r.text, other: map[string]any{}}
+	d := &PolicyDocument{text: r.text}
 	members := r.members(root, "")
 	if members[PolicyKeyRules] == nil {
 		r.bad(root, codeSyntax, "", "it has no %q list of rules", PolicyKeyRules)
@@ -96,11 +93,9 @@ func (r *policyReader) document(codec PolicyCodec) *PolicyDocument {
 	}
 	for name, v := range members {
 		if name != PolicyKeyGroups && name != PolicyKeyRules && name != PolicyKeyTests {
-			value, err := v.Decode()
-			if err != nil {
+			if _, err := v.Decode(); err != nil {
 				r.bad(v, codeSyntax, name, "%v", err)
 			}
-			d.other[name] = value
 		}
 	}
 	if v := members[PolicyKeyGroups]; v != nil {
@@ -298,107 +293,42 @@ func AdoptHubPolicy(codec PolicyCodec, text string) (string, error) {
 }
 
 // NeedsPolicyAdmin says why only a policy admin may turn the document into
-// next, or "" when a delegated admin, caller, may do so. Those can't touch a
-// privileged permission, a rule or group that applies to any admin before or
-// after, an assertion, or what isn't this service's.
-func (d *PolicyDocument) NeedsPolicyAdmin(next *PolicyDocument, caller Principal, supers []Principal, teams Teams) string {
-	before, after := NewRulebook(d.Policy, supers, teams), NewRulebook(next.Policy, supers, teams)
-	if !maps.EqualFunc(d.other, next.other, func(a, b any) bool { return reflect.DeepEqual(a, b) }) {
-		return "it changes settings other than groups and rules"
-	}
-	kept := slices.Clone(next.Policy.Tests)
-	for _, t := range d.Policy.Tests {
-		i := slices.IndexFunc(kept, t.Equal)
-		if i < 0 {
-			return "it changes or removes a test"
-		}
-		kept = slices.Delete(kept, i, i+1)
-	}
-
-	admins := []subject{{Principal: caller}}
-	for _, p := range supers {
-		admins = append(admins, subject{Principal: p})
-	}
-	for _, b := range []*Rulebook{before, after} {
-		for _, r := range b.rules {
-			if !slices.ContainsFunc(r.capabilities, func(grant string) bool { return gives(grant, CapPolicyOperate) }) {
-				continue
-			}
-			for _, entry := range r.principals {
-				for _, s := range b.members(entry) {
-					people, known := b.expand(s)
-					if !known {
-						return "an admin is named by team:" + s.team + ", whose members aren't known now"
-					}
-					admins = append(admins, people...)
-				}
-			}
-		}
-	}
-	// touches says why a change to something that applies to these entries isn't
-	// a delegated admin's.
-	touches := func(b *Rulebook, what string, entries []string) string {
-		for _, entry := range entries {
-			s, err := parseSubject(entry)
-			if err != nil {
-				continue
-			}
-			for _, m := range b.members(s) {
-				people, known := b.expand(m)
-				if !known {
-					return what + " names team:" + m.team + ", whose members aren't known now"
-				}
-				for _, one := range people {
-					if slices.ContainsFunc(admins, one.overlaps) {
-						return what + " applies to an admin"
-					}
-				}
-			}
-		}
-		return ""
-	}
-
-	changedRules := func(b *Rulebook, from, to []PolicyRule) string {
+// next, or "" when a delegated admin may do so too. Only a policy admin may
+// add, change or remove a rule that grants CapPolicyAdmin, or a group that such
+// a rule names; everything else is a delegated admin's as well.
+func (d *PolicyDocument) NeedsPolicyAdmin(next *PolicyDocument) string {
+	changedRules := func(from, to []PolicyRule) string {
 		rest := slices.Clone(to)
 		for i, r := range from {
 			if at := slices.IndexFunc(rest, r.Equal); at >= 0 {
 				rest = slices.Delete(rest, at, at+1)
-				continue
-			}
-			what := "the rule " + ruleName(i, r)
-			if slices.ContainsFunc(r.Capabilities, privileged) {
-				return what + " gives a privileged permission"
-			}
-			if why := touches(b, what, r.Principals); why != "" {
-				return why
+			} else if slices.ContainsFunc(r.Capabilities, grantsPolicyAdmin) {
+				return "the rule " + ruleName(i, r) + " grants policy admin rights"
 			}
 		}
 		return ""
 	}
-	changedGroups := func(b *Rulebook, from, to []PolicyGroup) string {
-		for _, g := range from {
-			if slices.ContainsFunc(to, func(o PolicyGroup) bool { return o.Name == g.Name && slices.Equal(o.Members, g.Members) }) {
+	if why := changedRules(d.Policy.Rules, next.Policy.Rules); why != "" {
+		return why
+	}
+	if why := changedRules(next.Policy.Rules, d.Policy.Rules); why != "" {
+		return why
+	}
+
+	// From here on both have the same rules that grant it, so they name the
+	// same groups, and those are in both.
+	for _, r := range d.Policy.Rules {
+		if !slices.ContainsFunc(r.Capabilities, grantsPolicyAdmin) {
+			continue
+		}
+		for _, entry := range r.Principals {
+			s, err := parseSubject(entry)
+			if err != nil || s.group == "" {
 				continue
 			}
-			what := "the group " + g.Name
-			for _, r := range b.rules {
-				if slices.ContainsFunc(r.capabilities, privileged) &&
-					slices.ContainsFunc(r.principals, func(s subject) bool { return s.group == g.Name }) {
-					return what + " has a privileged permission"
-				}
+			if !slices.Equal(d.Policy.groupMembers(s.group), next.Policy.groupMembers(s.group)) {
+				return "the group " + s.group + " has policy admin rights"
 			}
-			if why := touches(b, what, g.Members); why != "" {
-				return why
-			}
-		}
-		return ""
-	}
-	for _, why := range []string{
-		changedRules(before, d.Policy.Rules, next.Policy.Rules), changedRules(after, next.Policy.Rules, d.Policy.Rules),
-		changedGroups(before, d.Policy.Groups, next.Policy.Groups), changedGroups(after, next.Policy.Groups, d.Policy.Groups),
-	} {
-		if why != "" {
-			return why
 		}
 	}
 	return ""

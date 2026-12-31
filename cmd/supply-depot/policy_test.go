@@ -149,7 +149,7 @@ func TestEveryRouteNeedsItsCapability(t *testing.T) {
 		{"revision", "GET", shared + "/revisions/1", nil, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
 		{"validate", "POST", shared + "/validate", func(string) any { return draft }, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
 		{"eval", "POST", shared + "/eval", func(string) any { return obj{"permission": "usage:push"} }, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
-		{"rollback", "POST", shared + "/rollback", func(string) any { return obj{"revision": "1", "base_revision": "1"} }, []domain.Capability{domain.CapPolicyAdmin}},
+		{"rollback", "POST", shared + "/rollback", func(string) any { return obj{"revision": "1", "base_revision": "1"} }, []domain.Capability{domain.CapPolicyOperate, domain.CapPolicyAdmin}},
 		{"replace", "PUT", shared, func(string) any { return with(draft, obj{"base_revision": "1"}) }, []domain.Capability{domain.CapPolicyOperate, domain.CapPolicyAdmin}},
 	}
 	check := func(who, when string, has domain.Capability) {
@@ -243,14 +243,8 @@ func TestPolicyContract(t *testing.T) {
 	if now := a["hujson"].(string); !strings.Contains(now, "node-2") || !strings.Contains(now, `"nexus"`) || !strings.Contains(now, "// pushes") {
 		t.Errorf("after a structured save: %s", now)
 	}
-	// It can't raise itself, and is told so before saving.
-	policy["groups"].([]any)[1].(obj)["members"] = []string{"op", "node-2"}
-	f.want(403, "op", "PUT", shared, obj{"draft": obj{"policy": policy}})
-	report := f.want(200, "op", "POST", shared+"/validate", obj{"draft": obj{"policy": policy}})["report"].(obj)
-	if issues, _ := json.Marshal(report["issues"]); report["valid"] == true || !strings.Contains(string(issues), "policy_admin_required") {
-		t.Errorf("validate: %v", report)
-	}
-	f.want(403, "op", "POST", shared+"/rollback", obj{"revision": "1"})
+	// Without the right to change the policy, there is no rolling back either.
+	f.want(403, "node-1", "POST", shared+"/rollback", obj{"revision": "1"})
 
 	// What isn't valid is reported and not saved.
 	for name, c := range map[string]struct {
@@ -316,6 +310,67 @@ func TestPolicyContract(t *testing.T) {
 	if a := f.want(200, root, "GET", shared+"/revisions?limit=2", nil); len(a["revisions"].([]any)) != 2 || a["next_before"] != "2" {
 		t.Errorf("revisions: %v", a)
 	}
+}
+
+// TestDelegatedAdmin: policy:operate is enough for everything but changing who
+// is a policy admin, and that holds for a rollback too.
+func TestDelegatedAdmin(t *testing.T) {
+	f := newFort(t, `{"etag":"1"}`)
+	const (
+		root  = "user:root"
+		rules = `{"principals": ["group:ops"], "capabilities": ["policy:operate"]}`
+		tests = `{"principal": "node-1", "deny": ["policy:admin"]}`
+		admin = `, {"principals": ["group:chiefs"], "capabilities": ["policy:admin"]}`
+	)
+	document := func(groups, rules, tests string) obj {
+		return obj{"draft": obj{"hujson": fmt.Sprintf(`{"groups": {%s}, "allot": [%s], "tests": [%s]}`, groups, rules, tests)}}
+	}
+	may := func(draft obj) {
+		t.Helper()
+		if report := f.want(200, "op", "POST", shared+"/validate", draft)["report"].(obj); report["valid"] != true {
+			t.Errorf("validate: %v", report)
+		}
+		f.want(200, "op", "PUT", shared, draft)
+	}
+	mayNot := func(draft obj) {
+		t.Helper()
+		report := f.want(200, "op", "POST", shared+"/validate", draft)["report"].(obj)
+		if issues, _ := json.Marshal(report["issues"]); report["valid"] == true || !strings.Contains(string(issues), "policy_admin_required") {
+			t.Errorf("validate: %v", report)
+		}
+		f.want(403, "op", "PUT", shared, draft)
+	}
+	const ops, chiefs = `"ops": ["op"]`, `, "chiefs": ["chief"]`
+	const more = `, {"principals": ["op", "node-1"], "capabilities": ["limits:push", "policy:operate"]}`
+
+	f.want(200, root, "PUT", shared, document(ops, rules, tests)) // 1
+	may(document(ops, rules+more, tests))                         // 2
+	f.want(200, "node-1", "GET", shared, nil)
+	may(document(`"ops": ["op", "op-2"]`, rules+more, "")) // 3
+	f.want(422, "op", "PUT", shared, document(ops, rules, `{"principal": "op", "deny": ["policy:operate"]}`))
+	back := f.want(200, "op", "POST", shared+"/rollback", obj{"revision": "1", "base_revision": "3"}) // 4
+	if r := back["revision"].(obj); r["revision"] != "4" || r["rolled_back_from"] != "1" || r["created_by"] != "mtls:op" {
+		t.Errorf("rollback: %v", back)
+	}
+	f.want(403, "node-1", "GET", shared, nil)
+
+	// Nobody becomes a policy admin by it.
+	mayNot(document(ops, rules+`, {"principals": ["op"], "capabilities": ["policy:admin"]}`, tests))
+	mayNot(document(ops, rules+`, {"principals": ["op"], "capabilities": ["*"]}`, tests))
+	mayNot(document(ops+chiefs, rules+admin, tests))
+
+	f.want(200, root, "PUT", shared, document(ops+chiefs, rules+admin, tests)) // 5
+	may(document(ops+chiefs, rules+admin+more, tests))                         // 6
+	mayNot(document(ops+`, "chiefs": ["chief", "op"]`, rules+admin+more, tests))
+	mayNot(document(ops+`, "chiefs": []`, rules+admin+more, tests))
+	mayNot(document(ops+chiefs, rules+more, tests))
+	mayNot(document(ops+chiefs, rules+strings.Replace(admin, "policy:admin", "*", 1), tests))
+
+	// A rollback that takes the policy admins away, or brings them back.
+	f.want(403, "op", "POST", shared+"/rollback", obj{"revision": "4"})
+	f.want(200, "op", "POST", shared+"/rollback", obj{"revision": "5"})    // 7
+	f.want(200, "chief", "POST", shared+"/rollback", obj{"revision": "4"}) // 8
+	f.want(403, "op", "POST", shared+"/rollback", obj{"revision": "5"})
 }
 
 // TestHiveSignIn: Hive sees the client certificate, also after it was renewed.

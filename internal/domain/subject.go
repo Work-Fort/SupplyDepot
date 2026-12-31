@@ -113,16 +113,6 @@ func (s subject) covers(other subject, teams Teams) (yes, known bool) {
 	return !other.prefix && s.Name == other.Name, true
 }
 
-// overlaps reports whether one principal could be both. Neither is a group or
-// a team.
-func (s subject) overlaps(other subject) bool {
-	if s.Type != other.Type {
-		return false
-	}
-	return (s.prefix && strings.HasPrefix(other.Name, s.Name)) || (other.prefix && strings.HasPrefix(s.Name, other.Name)) ||
-		(!s.prefix && !other.prefix && s.Name == other.Name)
-}
-
 // noTeams knows no team.
 type noTeams struct{}
 

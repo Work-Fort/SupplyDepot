@@ -131,11 +131,7 @@ func (p *Policies) needsAdmin(ctx context.Context, who domain.Principal, now *po
 	if len(refused) > 0 || now.document == nil {
 		return "you may not change the policy", nil
 	}
-	supers, err := p.access.superAdmins(ctx)
-	if err != nil {
-		return "", err
-	}
-	return now.document.NeedsPolicyAdmin(next, who, supers, p.access.teams.Current()), nil
+	return now.document.NeedsPolicyAdmin(next), nil
 }
 
 // Validate checks a draft without saving it.

@@ -198,59 +198,88 @@ func TestStructuredReplaceKeepsTheRest(t *testing.T) {
 	}
 }
 
+// TestDelegatedChanges: a delegated admin may change everything but who is a
+// policy admin.
 func TestDelegatedChanges(t *testing.T) {
-	const base = `{
+	const (
+		push  = `{"id": "push", "principals": ["group:nodes"], "capabilities": ["usage:push"]}`
+		all   = `{"id": "all", "principals": ["chief", "group:chiefs"], "capabilities": ["*"]}`
+		admin = `{"id": "admin", "principals": ["group:admins"], "capabilities": ["usage:read", "policy:admin"]}`
+		test  = `{"principal": "node-1", "deny": ["policy:admin"]}`
+		base  = `{
 		"flow": [],
-		"groups": {"nodes": ["node-1"], "ops": ["op-1", "op-2"], "readers": ["op-2", "r"], "mixed": ["team:moose"]},
+		"groups": {"nodes": ["node-1"], "ops": ["op-1", "op-2"], "chiefs": ["c"], "admins": ["a", "team:admins"], "spare": ["s"]},
 		"allot": [
 			{"id": "ops", "principals": ["group:ops"], "capabilities": ["policy:operate"]},
-			{"id": "push", "principals": ["group:nodes"], "capabilities": ["usage:push"]},
-			{"id": "read", "principals": ["group:readers"], "capabilities": ["usage:read"]},
-			{"id": "all", "principals": ["chief"], "capabilities": ["*"]},
+			` + push + `,
+			{"id": "limits", "principals": ["flow"], "capabilities": ["limits:push"]},
+			` + all + `,
+			` + admin + `,
 		],
-		"tests": [{"principal": "node-1", "deny": ["policy:admin"]}],
+		"tests": [` + test + `],
 	}`
-	teams := &domain.Directory{Teams: []domain.HiveTeam{{ID: "tm_1", Slug: "moose", Members: []domain.Principal{cert("elk")}},
-		{ID: "tm_2", Slug: "admins", Members: []domain.Principal{cert("op-1")}}}}
+	)
 	now := read(t, base)
-	rule := func(rest string) string { return strings.Replace(base, `"allot": [`, `"allot": [`+rest+`,`, 1) }
+	swap := func(from, to string) string {
+		t.Helper()
+		if strings.Count(base, from) != 1 {
+			t.Fatalf("%s is there %d times", from, strings.Count(base, from))
+		}
+		return strings.Replace(base, from, to, 1)
+	}
+	rule := func(principal, capability string) string {
+		return swap(`"allot": [`, `"allot": [{"principals": ["`+principal+`"], "capabilities": ["`+capability+`"]},`)
+	}
 	for name, c := range map[string]struct {
 		text string
 		ok   bool
 	}{
-		"nothing":                   {base, true},
-		"a comment":                 {base + "// hello", true},
-		"a node":                    {strings.Replace(base, `["node-1"]`, `["node-1", "node-2"]`, 1), true},
-		"a rule":                    {rule(`{"principals": ["node-9", "user:pat"], "capabilities": ["readings:push"]}`), true},
-		"a rule for a team":         {rule(`{"principals": ["team:moose"], "capabilities": ["usage:read"]}`), true},
-		"a rule less":               {strings.Replace(base, `{"id": "push", "principals": ["group:nodes"], "capabilities": ["usage:push"]},`, "", 1), true},
-		"another test":              {strings.Replace(base, `"tests": [`, `"tests": [{"principal": "r", "allow": ["usage:read"]},`, 1), true},
-		"a privileged grant":        {rule(`{"principals": ["node-9"], "capabilities": ["allot:policy:read"]}`), false},
-		"trusted limits":            {rule(`{"principals": ["node-9"], "capabilities": ["limits:push"]}`), false},
-		"every push":                {rule(`{"principals": ["node-9"], "capabilities": ["allot:*:push"]}`), true},
-		"everything":                {rule(`{"principals": ["node-9"], "capabilities": ["*"]}`), false},
-		"admin of every service":    {rule(`{"principals": ["node-9"], "capabilities": ["*:policy:admin"]}`), false},
-		"a privileged grant less":   {strings.Replace(base, `{"id": "all", "principals": ["chief"], "capabilities": ["*"]},`, "", 1), false},
-		"themselves":                {rule(`{"principals": ["op-1"], "capabilities": ["usage:push"]}`), false},
-		"another admin":             {rule(`{"principals": ["op-2"], "capabilities": ["usage:push"]}`), false},
-		"an admin by prefix":        {rule(`{"principals": ["op-*"], "capabilities": ["usage:push"]}`), false},
-		"everyone":                  {rule(`{"principals": ["*"], "capabilities": ["usage:push"]}`), false},
-		"a super admin":             {rule(`{"principals": ["user:ro*"], "capabilities": ["usage:push"]}`), false},
-		"an admin by team":          {rule(`{"principals": ["team:admins"], "capabilities": ["usage:push"]}`), false},
-		"the admins' group":         {strings.Replace(base, `["op-1", "op-2"]`, `["op-1", "op-2", "node-1"]`, 1), false},
-		"an admin less":             {strings.Replace(base, `["op-1", "op-2"]`, `["op-1"]`, 1), false},
-		"themselves into a group":   {strings.Replace(base, `["node-1"]`, `["node-1", "op-1"]`, 1), false},
-		"an admin out of a group":   {strings.Replace(base, `["op-2", "r"]`, `["r"]`, 1), false},
-		"a group that has an admin": {strings.Replace(base, `["op-2", "r"]`, `["op-2", "r", "s"]`, 1), false},
-		"a test less":               {strings.Replace(base, `{"principal": "node-1", "deny": ["policy:admin"]}`, "", 1), false},
-		"another service":           {strings.Replace(base, `"flow": []`, `"flow": [1]`, 1), false},
+		"nothing":                    {base, true},
+		"a comment":                  {base + "// hello", true},
+		"a node":                     {swap(`["node-1"]`, `["node-1", "node-2"]`), true},
+		"a rule less":                {swap(push+`,`, ""), true},
+		"another order":              {strings.Replace(swap(push+`,`, ""), admin+`,`, admin+`,`+push+`,`, 1), true},
+		"trusted limits":             {rule("node-9", "limits:push"), true},
+		"trusted limits less":        {swap(`{"id": "limits", "principals": ["flow"], "capabilities": ["limits:push"]},`, ""), true},
+		"reading the policy":         {rule("node-9", "allot:policy:read"), true},
+		"another delegated admin":    {rule("node-9", "allot:policy:operate"), true},
+		"operate of every service":   {rule("node-9", "*:policy:operate"), true},
+		"every push":                 {rule("node-9", "allot:*:push"), true},
+		"themselves":                 {rule("op-1", "limits:push"), true},
+		"an admin":                   {rule("chief", "usage:push"), true},
+		"an admin by prefix":         {rule("op-*", "usage:push"), true},
+		"everyone":                   {rule("*", "usage:push"), true},
+		"a super admin":              {rule("user:root", "usage:push"), true},
+		"a team":                     {rule("team:admins", "usage:push"), true},
+		"the admins' group":          {rule("group:admins", "usage:push"), true},
+		"the delegated admins":       {swap(`["op-1", "op-2"]`, `["op-1", "node-1", "team:moose"]`), true},
+		"an admin into a group":      {swap(`["node-1"]`, `["node-1", "op-1", "chief", "*"]`), true},
+		"a group less":               {swap(`, "spare": ["s"]`, ""), true},
+		"another test":               {swap(`"tests": [`, `"tests": [{"principal": "r", "deny": ["usage:read"]},`), true},
+		"a test less":                {swap(`"tests": [`+test+`]`, `"tests": []`), true},
+		"another service":            {swap(`"flow": []`, `"flow": [1]`), true},
+		"another service less":       {swap(`"flow": [],`, ""), true},
+		"everything":                 {rule("node-9", "*"), false},
+		"policy admin":               {rule("node-9", "policy:admin"), false},
+		"policy admin in full":       {rule("node-9", "allot:policy:admin"), false},
+		"admin of every service":     {rule("node-9", "*:policy:admin"), false},
+		"admin for a new group":      {strings.Replace(rule("group:new", "*"), `"groups": {`, `"groups": {"new": ["op-1"], `, 1), false},
+		"admin for an old group":     {rule("group:nodes", "policy:admin"), false},
+		"admin twice":                {swap(all, all+`,`+strings.Replace(all, `"id": "all", `, "", 1)), false},
+		"operate to admin":           {swap(`"policy:operate"`, `"policy:admin"`), false},
+		"admin to operate":           {swap(`["usage:read", "policy:admin"]`, `["usage:read", "policy:operate"]`), false},
+		"everything less":            {swap(all+`,`, ""), false},
+		"policy admin less":          {swap(admin+`,`, ""), false},
+		"another holder of *":        {swap(`"chief", `, `"chief", "op-1", `), false},
+		"a holder of * less":         {swap(`"chief", `, ""), false},
+		"an admin rule's other part": {swap(`["usage:read", "policy:admin"]`, `["policy:admin"]`), false},
+		"into the admins' group":     {swap(`["a", "team:admins"]`, `["a", "team:admins", "op-1"]`), false},
+		"out of the admins' group":   {swap(`["a", "team:admins"]`, `["a"]`), false},
+		"into the group with *":      {swap(`["c"]`, `["c", "op-1"]`), false},
+		"admins' group and rule":     {strings.Replace(swap(`"admins": [`, `"others": [`), `["group:admins"]`, `["group:others"]`, 1), false},
 	} {
-		if why := now.NeedsPolicyAdmin(read(t, c.text), cert("op-1"), []domain.Principal{user("root")}, teams); (why == "") != c.ok {
+		if why := now.NeedsPolicyAdmin(read(t, c.text)); (why == "") != c.ok {
 			t.Errorf("%s: %q", name, why)
 		}
-	}
-	next := read(t, rule(`{"principals": ["team:moose"], "capabilities": ["usage:read"]}`))
-	if why := now.NeedsPolicyAdmin(next, cert("op-1"), nil, (*domain.Directory)(nil)); why == "" {
-		t.Error("a team that may hold an admin")
 	}
 }
