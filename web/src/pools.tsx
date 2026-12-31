@@ -137,7 +137,7 @@ export function Standing(props: PoolProps) {
   const fresh = () => isFresh(props);
   const estimated = () => pool().windows.some((w) => w.estimated);
   return (
-    <void-cluster>
+    <void-cluster class="depot-standing">
       <void-state color={fresh() ? 'success' : 'warning'} title={`Last updated ${moment(Number(pool().updatedAt))}`}>
         {fresh() ? 'Fresh' : 'Stale'} · {span(age())} ago
       </void-state>
