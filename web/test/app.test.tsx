@@ -640,7 +640,9 @@ describe('usage reports', () => {
     // A card of its own before the report's totals, where what is spent stands out.
     expect(line()!.localName).toBe('void-card');
     expect(line()!.nextElementSibling!.className).toBe('depot-stats');
-    expect(line()!.querySelector('void-card-title')!.textContent).toBe('Monthly target');
+    // Its label is in the body with the bar: a header would draw a line under it.
+    expect(line()!.querySelector('void-card-header')).toBeNull();
+    expect(line()!.querySelector('void-card-body > h2')!.textContent).toBe('Monthly target');
     expect(line()!.querySelector('strong')!.textContent).toBe('$500.00');
     expect(line()!.querySelector('void-progress')!.getAttribute('aria-label')).toBe('Monthly target: $500.00 of $2,000.00 (25.0%)');
     expect(line()!.querySelector('void-progress')!.getAttribute('value')).toBe('25');

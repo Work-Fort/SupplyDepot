@@ -63,10 +63,8 @@ export function Target(props: { target: number; spent: readonly UsageCost[] }) {
   const color = () => (usedColor(used()!) === 'success' ? undefined : usedColor(used()!));
   return (
     <void-card class="depot-target">
-      <void-card-header>
-        <void-card-title>Monthly target</void-card-title>
-      </void-card-header>
       <void-card-body>
+        <h2>Monthly target</h2>
         <Show when={used() !== undefined}>
           <void-progress size="lg" value={Math.min(100, used()!)} color={color()} aria-label={`Monthly target: ${spent()} ${allowance()}`} />
         </Show>

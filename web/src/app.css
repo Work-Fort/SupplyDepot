@@ -178,9 +178,11 @@
   text-align: end;
 }
 
-.depot-target void-card-title {
+.depot-target h2 {
+  margin: 0 0 var(--void-space-3, 0.75rem);
   font-size: 1.125rem;
   font-weight: 600;
+  line-height: 1.4;
 }
 
 /* What is spent leads; what it is set against comes after it, at the end of the bar. */
