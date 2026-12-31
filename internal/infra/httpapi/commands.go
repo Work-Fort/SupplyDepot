@@ -230,7 +230,7 @@ func windowTone(p *domain.Pool, w domain.PoolWindow) string {
 // windowState is a short label for how a window is doing, or "" when its pace
 // isn't known.
 func windowState(p *domain.Pool, w domain.PoolWindow) string {
-	if p.Limited {
+	if p.Limited || (w.PercentKnown() && w.Percent >= 100) {
 		return "Limit reached"
 	}
 	switch w.Pace {
@@ -263,16 +263,25 @@ func usedText(w domain.PoolWindow) string {
 }
 
 // paceText compares the use with the time gone, or is "" when that isn't known.
+// A used up window is over pace however close the two are, so it is never
+// called on pace: a gap too small to count is left out.
 func paceText(w domain.PoolWindow) string {
 	if w.PaceDelta == nil {
 		return ""
 	}
-	points := strconv.FormatFloat(math.Round(math.Abs(*w.PaceDelta)), 'f', -1, 64)
+	over := w.Pace == domain.PaceOver || w.Pace == domain.PaceCritical
+	gap := math.Round(math.Abs(*w.PaceDelta))
+	points := strconv.FormatFloat(gap, 'f', -1, 64) + " points"
+	if gap == 1 {
+		points = "1 point"
+	}
 	switch {
-	case *w.PaceDelta > 5:
-		return points + " points over pace"
+	case *w.PaceDelta > 5, over && *w.PaceDelta > 0 && gap > 0:
+		return points + " over pace"
 	case *w.PaceDelta < -5:
-		return points + " points under pace"
+		return points + " under pace"
+	case over:
+		return ""
 	}
 	return "on pace"
 }

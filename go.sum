@@ -1,5 +1,5 @@
-github.com/Work-Fort/Proto v0.181.1-0.20261231065759-0329597e0624 h1:MEu5MCaWstHgay843lXlB8k8HlozH47/wYKmF106SAc=
-github.com/Work-Fort/Proto v0.181.1-0.20261231065759-0329597e0624/go.mod h1:1wTnVnVo1B7hNASQFwBfsbFXd09rQsmNz7JbuD/opz4=
+github.com/Work-Fort/Proto v0.183.0 h1:Sfvw+ZctkAYmdHs4aWSECJzlr3d70k8I/FSreaJX4bw=
+github.com/Work-Fort/Proto v0.183.0/go.mod h1:1wTnVnVo1B7hNASQFwBfsbFXd09rQsmNz7JbuD/opz4=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
