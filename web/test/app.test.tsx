@@ -216,9 +216,63 @@ describe('the page', () => {
     ['Usage reports', '/forts/home/quotas/usage', () => report()],
   ])("has all of %s in the theme's page container", async (view, route, answer) => {
     await open(route, answer);
-    expect([...el.children].map((c) => c.localName)).toEqual(['void-page']);
+    expect([...el.children].map((c) => c.localName)).toEqual(['void-shell']);
+    const shell = el.querySelector('void-shell')!;
+    expect(shell.getAttribute('nav')).toBe('side');
+    expect([...shell.children].map((c) => c.localName)).toEqual(['void-sidebar', 'void-page']);
+    expect(shell.querySelector('void-page')!.getAttribute('width')).toBe('full');
     const page = el.querySelector('void-page.depot')!;
     expect([...page.children].map((c) => c.getAttribute('aria-label') ?? c.localName)).toEqual(['void-page-head', view]);
+  });
+
+  it('uses void-shell side navigation sidebar for main views', async () => {
+    const flat = (e: Element) => e.textContent!.replace(/\s+/g, ' ').trim();
+    const links = () => [...el.querySelectorAll<HTMLAnchorElement>('void-shell[nav="side"] > void-sidebar > void-nav-links > a')];
+    const link = (label: string) => links().find((a) => flat(a).startsWith(label))!;
+    const current = () => [...el.querySelectorAll('void-sidebar [aria-current]')].map((a) => [flat(a), a.getAttribute('aria-current')]);
+    const answer = (url: string) => (url.includes('/v1/usage') ? report() : plan(undefined, pools(pool('a'), pool('b')))(url));
+
+    await open('/forts/home/quotas/usage', answer);
+    // No view has asked for the pools yet, so there is no count.
+    expect(links().map(flat)).toEqual(['Plan', 'All pools', 'Usage reports']);
+    expect(links().map((a) => a.getAttribute('href'))).toEqual([
+      '/forts/home/quotas',
+      '/forts/home/quotas/pools',
+      '/forts/home/quotas/usage?range=7d&by=flow_team_id',
+    ]);
+    expect(current()).toEqual([['Usage reports', 'page']]);
+    const sidebar = el.querySelector('void-sidebar')!;
+    expect([sidebar.getAttribute('role'), sidebar.getAttribute('aria-label')]).toEqual(['navigation', 'Quotas']);
+    expect(flat(sidebar.querySelector('void-brand')!)).toBe('Quotas');
+    for (const named of [sidebar.querySelector('void-brand')!, ...links()]) {
+      expect(named.querySelector('svg[aria-hidden="true"]')!.getAttribute('fill')).toBe('none');
+    }
+
+    link('All pools').click();
+    await settle();
+    expect(window.location.pathname).toBe('/forts/home/quotas/pools');
+    expect(current()).toEqual([['All pools 2', 'page']]);
+    link('Plan').click();
+    await settle();
+    expect(current()).toEqual([['Plan', 'page']]);
+
+    // The address leads the sidebar too: the browser's Back, and Scope's deep links.
+    window.history.replaceState(null, '', '/forts/home/quotas/pools');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await settle();
+    expect(current()).toEqual([['All pools 2', 'page']]);
+    window.dispatchEvent(new CustomEvent('workfort:deep-link', { detail: { serviceRoute: '/quotas', path: '/quotas/usage' } }));
+    await settle();
+    expect(current()).toEqual([['Usage reports', 'page']]);
+
+    expect(el.querySelectorAll('void-nav-menu')).toHaveLength(0);
+    expect(el.querySelectorAll('void-page nav, void-page void-nav-links')).toHaveLength(0);
+
+    // Who may not see the pools any more isn't told how many there are.
+    fetched.mockImplementation(() => [403, { ok: false, error: 'no' }]);
+    link('All pools').click();
+    await settle();
+    expect(current()).toEqual([['All pools', 'page']]);
   });
 
   it('uses full page width and keeps Recommended as the only pool badge', async () => {
@@ -831,7 +885,7 @@ describe('the actions', () => {
   const CONTROLS = 'a, button, input, select, void-button, void-input, void-select';
   const controls = (line: Element) =>
     [...line.querySelectorAll(CONTROLS)].filter((c) => !c.closest('void-dropdown-menu-content') && !c.parentElement!.closest('void-button, void-input, void-select'));
-  const lines = () => [...el.querySelectorAll('void-actions, void-nav-menu, void-page-head, void-card-footer, void-section > *:not(void-card-grid, void-table)')];
+  const lines = () => [...el.querySelectorAll('void-actions, void-nav-links, void-page-head, void-card-footer, void-section > *:not(void-card-grid, void-table)')];
   const menu = () => items().map((i) => i.textContent!.trim());
 
   it('enforces at most four controls per toolbar and action row', async () => {
@@ -913,7 +967,7 @@ describe('the head of the page', () => {
     expect(text()).toContain('1 pool');
     expect(text()).not.toContain('1 of 1');
     up = false;
-    const link = [...head().querySelectorAll('a')].find((a) => a.textContent!.trim() === 'Usage reports')!;
+    const link = [...el.querySelectorAll<HTMLElement>('void-sidebar a')].find((a) => a.textContent!.trim() === 'Usage reports')!;
     expect(link.getAttribute('href')).toBe('/forts/home/quotas/usage?range=7d&by=flow_team_id');
     link.click();
     await settle();
