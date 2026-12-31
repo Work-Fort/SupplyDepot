@@ -323,6 +323,18 @@ describe('the page', () => {
     expect(rules('.depot')).toEqual([]);
   });
 
+  it.each([
+    ['Plan', '/forts/home/quotas', plan()],
+    ['Pools', '/forts/home/quotas/pools', () => pools(pool('a'))],
+    ['Usage reports', '/forts/home/quotas/usage', () => report()],
+  ])('has equal space above and below the toolbar of %s', async (_, route, answer) => {
+    await open(route, answer);
+    expect(el.querySelector('void-page > void-page-head + .depot-view > .depot-toolbar:first-child')).not.toBeNull();
+    // Each takes the theme's own gap there to the same one, at every width.
+    expect(rules('.depot-view')).toEqual(['margin-block-start: calc(var(--void-gap-stack) - var(--void-gap-group));']);
+    expect(rules('.depot-view > .depot-toolbar')).toEqual(['margin-block-end: calc(var(--void-gap-stack) - var(--void-gap-inside));']);
+  });
+
   it('is not widened by long IDs', () => {
     expect(rules('.depot void-card-title,\n.depot void-breadcrumbs-item').join()).toContain('overflow-wrap: anywhere');
   });
@@ -408,10 +420,12 @@ describe('plan', () => {
     await open('/forts/home/quotas', plan());
     expect(text()).toContain("Each project's share of your plan");
     const strip = part('.depot-plan');
-    for (const words of ['Plan', 'Weekly', '65.0%', 'resets ', 'Calibrated · 42 steps · ±1.2 pts', 'Fresh · 5 min ago', 'Reserve · Weekly 10% held back for reserve users']) {
+    for (const words of ['Weekly', '65.0%', 'resets ', 'Calibrated · 42 steps · ±1.2 pts', 'Fresh · 5 min ago', 'Reserve · Weekly 10% held back for reserve users']) {
       expect(strip).toContain(words);
     }
     expect(el.querySelector('.depot-plan void-progress')!.getAttribute('target')).toBe('90');
+    // The page's heading names the view, and the bar and the filter name the window.
+    expect(el.querySelectorAll('.depot-plan [data-void-type="label"], .depot-share [data-void-type="label"]')).toHaveLength(0);
 
     expect(segments()).toEqual(['1', '2', '3', '4', '5', '6', 'other', 'elsewhere', 'left', 'reserve']);
     expect(readout()).toBe('~20.0%api');

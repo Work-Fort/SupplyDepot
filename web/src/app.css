@@ -14,6 +14,16 @@
   gap: var(--void-space-2, 0.5rem);
 }
 
+/* The toolbar, first in its view, has the same room above and below: the theme's
+   gaps between the page's head and a section, and in a section, aren't equal. */
+.depot-view {
+  margin-block-start: calc(var(--void-gap-stack) - var(--void-gap-group));
+}
+
+.depot-view > .depot-toolbar {
+  margin-block-end: calc(var(--void-gap-stack) - var(--void-gap-inside));
+}
+
 /* One line at every width: its fields give way, its menu stays at the end. */
 .depot .depot-toolbar {
   flex-wrap: nowrap;

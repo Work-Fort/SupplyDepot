@@ -88,7 +88,6 @@ export function Breakdown(props: { window: PlanWindow; projects: Project[]; mode
     <>
       <div class="depot-stage">
         <div class="depot-share">
-          <span data-void-type="label">{props.window.label}</span>
           <Donut
             rows={rows().filter((r) => !r.child)}
             window={props.window}

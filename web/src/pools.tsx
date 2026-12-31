@@ -51,7 +51,7 @@ export function Pools(props: { client: Client; onQuery: (query: Query) => void }
     el.addEventListener('void-input', (e) => find((e as CustomEvent<{ value: string }>).detail.value));
 
   return (
-    <void-section role="region" aria-label="Pools">
+    <void-section class="depot-view" role="region" aria-label="Pools">
       <Toolbar
         actions={[
           { id: 'refresh', label: 'Refresh', run: reload },
