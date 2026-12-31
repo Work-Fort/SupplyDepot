@@ -18,6 +18,8 @@ interface Column {
   compact?: boolean;
   text: (m: UsageMetrics) => string;
   title?: (m: UsageMetrics) => string | undefined;
+  /** What the column sorts by, as `text` is shortened. Undefined sorts last. */
+  value: (m: UsageMetrics) => bigint | undefined;
 }
 
 const tokens = (name: string, of: (m: UsageMetrics) => bigint | undefined, compact = false): Column => ({
@@ -25,6 +27,7 @@ const tokens = (name: string, of: (m: UsageMetrics) => bigint | undefined, compa
   compact,
   text: (m) => count(of(m)),
   title: (m) => exact(of(m)),
+  value: of,
 });
 
 const COLUMNS: Column[] = [
@@ -35,15 +38,28 @@ const COLUMNS: Column[] = [
   tokens('Cache write 1h', (m) => m.cacheWrite1h),
   tokens('Output', (m) => m.output, true),
   tokens('Reasoning', (m) => m.reasoning),
-  { name: 'Responses', text: (m) => count(m.responseCount) },
+  { name: 'Responses', text: (m) => count(m.responseCount), value: (m) => m.responseCount },
   {
     name: 'Turns',
     compact: true,
     text: (m) => count(m.turnCount) + (m.errorTurnCount ? ` (${count(m.errorTurnCount)} failed)` : ''),
+    value: (m) => m.turnCount,
   },
-  { name: 'Cost', compact: true, text: (m) => costs(m.costs) },
+  {
+    name: 'Cost',
+    compact: true,
+    text: (m) => costs(m.costs),
+    // Amounts in several currencies have no one value.
+    value: (m) => (m.costs.length === 1 ? (m.costs[0]!.micros ?? 0n) : undefined),
+  },
 ];
 const COMPACT = COLUMNS.filter((c) => c.compact);
+
+/** The `data-key` of the sorted column and its direction, or undefined for the service's own order. */
+type Sort = { column: string; direction: 'ascending' | 'descending' } | undefined;
+const GROUP = 'group';
+const SHARE = 'share';
+const LARGEST: Sort = { column: SHARE, direction: 'descending' };
 
 export function Usage(props: { client: Client; fort?: string; report: Report; onQuery: (query: Query) => void }) {
   const nav = useContext(NavContext);
@@ -62,6 +78,8 @@ export function Usage(props: { client: Client; fort?: string; report: Report; on
   );
   props.onQuery({ answer, stale: () => staleness(answer().data) });
   const [details, setDetails] = createSignal(false);
+  // Kept here, as the table goes away while another page or report loads.
+  const [sort, setSort] = createSignal<Sort>(LARGEST);
   const turn = (tokens: string[]) => setPages({ ...page(), tokens });
   // A range that ends now moves on, unless the service has to be asked the same again.
   const refresh = () => {
@@ -158,7 +176,7 @@ export function Usage(props: { client: Client; fort?: string; report: Report; on
                 <p>No visible usage was recorded for this selection.</p>
               </void-empty>
             }>
-              <Rows report={props.report} data={data()} columns={details() ? COLUMNS : COMPACT} />
+              <Rows report={props.report} data={data()} columns={details() ? COLUMNS : COMPACT} sort={sort()} onSort={setSort} />
             </Show>
             <Show when={page().tokens.length > 1 || data().nextPageToken}>
               <nav aria-label="Pages">
@@ -231,22 +249,57 @@ function shareOf(row: UsageMetrics | undefined, totals: UsageMetrics | undefined
   return part === undefined || !whole ? undefined : (Number(part) / Number(whole)) * 100;
 }
 
-function Rows(props: { report: Report; data: UsageReportResponse; columns: Column[] }) {
+function Rows(props: { report: Report; data: UsageReportResponse; columns: Column[]; sort: Sort; onSort: (sort: Sort) => void }) {
   const by = () => DIMENSIONS[props.report.by];
+  // A column that went away with the token details can't be sorted by.
+  const sort = () => {
+    const column = props.sort?.column;
+    return column === undefined || column === GROUP || column === SHARE || props.columns.some((c) => c.name === column) ? props.sort : LARGEST;
+  };
+  const listen = (el: HTMLElement) =>
+    el.addEventListener('void-sort', (e) => {
+      const { column, direction } = (e as CustomEvent<{ column: string; direction: 'ascending' | 'descending' | 'none' }>).detail;
+      props.onSort(direction === 'none' ? undefined : { column, direction });
+    });
   return (
     <>
-      <void-table hoverable compact scrollable sticky-column aria-label={`Usage by ${by().label}`}>
+      <void-table
+        hoverable
+        compact
+        scrollable
+        sticky-column
+        sort={sort()?.column}
+        sort-direction={sort()?.direction}
+        aria-label={`Usage by ${by().label}`}
+        ref={listen}
+      >
         <table>
           <thead>
             <tr>
-              <th>{by().label}</th>
-              <th class="depot-share-head">Share</th>
-              <For each={props.columns}>{(c) => <th data-align="end">{c.name}</th>}</For>
+              <th data-key={GROUP} data-sort>
+                {/* The table moves what is in here into a button, so the text that changes needs an element of its own. */}
+                <span>{by().label}</span>
+              </th>
+              <th class="depot-share-head" data-key={SHARE} data-sort="number">
+                Share
+              </th>
+              <For each={props.columns}>
+                {(c) => (
+                  <th data-align="end" data-key={c.name} data-sort="number">
+                    {c.name}
+                  </th>
+                )}
+              </For>
             </tr>
           </thead>
-          <tbody>
-            <For each={props.data.rows}>{(row) => <Row report={props.report} row={row} totals={props.data.totals} columns={props.columns} />}</For>
-          </tbody>
+          {/* The table reorders the rows, so new ones get a new body rather than the places of the old. */}
+          <Show when={props.data} keyed>
+            {(data) => (
+              <tbody>
+                <For each={data.rows}>{(row) => <Row report={props.report} row={row} totals={data.totals} columns={props.columns} />}</For>
+              </tbody>
+            )}
+          </Show>
         </table>
       </void-table>
       <p class="depot-muted">{UNKNOWN} means not reported, not 0.</p>
@@ -282,7 +335,7 @@ function Row(props: { report: Report; row: UsageReportRow; totals: UsageMetrics 
           {(report) => <Link to={{ view: 'usage', report: report() }}>{name(props.row.key)}</Link>}
         </Show>
       </td>
-      <td>
+      <td data-sort-value={String(share() ?? '')}>
         <Show when={share() !== undefined} fallback={UNKNOWN}>
           <div class="depot-row-share">
             <void-progress value={share()} aria-label={`${name(props.row.key)}: ${percent(share()!)} of total`} />
@@ -292,7 +345,7 @@ function Row(props: { report: Report; row: UsageReportRow; totals: UsageMetrics 
       </td>
       <For each={props.columns}>
         {(c) => (
-          <td data-align="end" title={metrics() && c.title?.(metrics()!)}>
+          <td data-align="end" data-sort-value={String((metrics() && c.value(metrics()!)) ?? '')} title={metrics() && c.title?.(metrics()!)}>
             {metrics() ? c.text(metrics()!) : UNKNOWN}
           </td>
         )}

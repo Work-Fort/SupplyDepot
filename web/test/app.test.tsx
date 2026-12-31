@@ -586,8 +586,8 @@ describe('usage reports', () => {
         report({ rows: [teamRow('a', 100, ...list), teamRow('b', 900), teamRow('c', undefined)], totals: { total: '1000', costs: list } }),
       );
       expect(shares()).toEqual([
-        ['10.0%', 'a: 10.0% of total'],
         ['90.0%', 'b: 90.0% of total'],
+        ['10.0%', 'a: 10.0% of total'],
         ['—', undefined],
       ]);
     }
@@ -600,6 +600,101 @@ describe('usage reports', () => {
     const many = Array.from({ length: 500 }, (_, i) => teamRow(`t${i}`, 5));
     await open('/forts/home/quotas/usage', () => report({ rows: many, totals: { total: '2500', costs: [] } }));
     expect(el.querySelectorAll('tbody void-progress')).toHaveLength(500);
+  });
+
+  it('sorts usage report columns numerically with exact sort values', async () => {
+    const row = (id: string, metrics: object) => ({ key: { flow_team_id: id }, metrics });
+    const rows = [
+      row('small', { total: '9800', input: '5', reasoning: '7', turn_count: '12', error_turn_count: '3', response_count: '3', costs: [usd(12.5)] }),
+      row('none', { costs: [] }),
+      row('large', { total: '995800', input: '1200', turn_count: '9', response_count: '20', costs: [usd(353.64)] }),
+      row('mid', { total: '1300000', input: '80', reasoning: '30', turn_count: '100', response_count: '1', costs: [usd(100)] }),
+      row('mixed', { total: '40', input: '0', costs: [usd(1), eur(2)] }),
+    ];
+    const answer = (url: string) =>
+      url.includes('page_token')
+        ? report({ rows: [rows[0], rows[2]], totals: { total: '1005600', costs: [usd(1016.2)] } })
+        : report({ rows, totals: { total: '2305640', costs: [usd(1016.2)] }, next_page_token: 'two' });
+    await open('/forts/home/quotas/usage', answer);
+
+    const th = (name: string) => [...el.querySelectorAll<HTMLElement>('thead th')].find((h) => h.textContent!.trim() === name)!;
+    const cell = (id: string, name: string) =>
+      [...el.querySelectorAll('tbody tr')].find((tr) => tr.children[0]!.textContent!.trim() === id)!.children[headers().indexOf(name)]!;
+    const shown = (id: string, name: string) => [cell(id, name).textContent!.trim(), cell(id, name).getAttribute('data-sort-value')];
+    const order = () => [...el.querySelectorAll('tbody tr')].map((tr) => tr.children[0]!.textContent!.trim());
+    const sorted = () => [...el.querySelectorAll('thead th')].filter((h) => h.getAttribute('aria-sort') !== 'none').map((h) => [h.textContent!.trim(), h.getAttribute('aria-sort')]);
+    const sortBy = async (name: string) => {
+      th(name).querySelector('button')!.click();
+      await settle();
+    };
+    const press = async (name: string) => {
+      [...el.querySelectorAll<HTMLElement>('void-button')].find((b) => b.textContent!.trim() === name)!.click();
+      await settle();
+    };
+    const byShare = ['large', 'mid', 'small', 'mixed', 'none'];
+
+    // Largest share first, whatever order the service answers in.
+    expect(sorted()).toEqual([['Share', 'descending']]);
+    expect(order()).toEqual(byShare);
+
+    // The shortened figures carry all of their digits.
+    expect(shown('large', 'Total')).toEqual(['995.8K', '995800']);
+    expect(shown('mid', 'Total')).toEqual(['1.3M', '1300000']);
+    expect(shown('large', 'Cost')).toEqual(['$353.64', '353640000']);
+    expect(shown('large', 'Share')).toEqual(['34.8%', String((353640000 / 1016200000) * 100)]);
+    expect(shown('small', 'Turns')).toEqual(['12 (3 failed)', '12']);
+    expect(shown('mixed', 'Input')).toEqual(['0', '0']);
+    expect(shown('mixed', 'Cost')).toEqual(['$1.00 + €2.00', '']);
+    for (const name of headers().slice(1)) expect(shown('none', name)).toEqual(['—', '']);
+
+    // By number, not by text, with what isn't known last in both directions.
+    await sortBy('Total');
+    expect(sorted()).toEqual([['Total', 'ascending']]);
+    expect(order()).toEqual(['mixed', 'small', 'large', 'mid', 'none']);
+    await sortBy('Total');
+    expect(order()).toEqual(['mid', 'large', 'small', 'mixed', 'none']);
+    await sortBy('Total');
+    expect(sorted()).toEqual([]);
+    expect(order()).toEqual(['small', 'none', 'large', 'mid', 'mixed']);
+    await sortBy('Turns');
+    expect(order().slice(0, 3)).toEqual(['large', 'small', 'mid']);
+    await sortBy('Cost');
+    expect(order()).toEqual(['small', 'mid', 'large', 'none', 'mixed']);
+    await sortBy('Team');
+    expect(order()).toEqual(['large', 'mid', 'mixed', 'none', 'small']);
+
+    // The token details come and go under the rows as they are sorted.
+    await choose('Show token details');
+    expect(order()).toEqual(['large', 'mid', 'mixed', 'none', 'small']);
+    expect(th('Team').getAttribute('data-sort')).toBe('');
+    for (const name of headers().slice(1)) expect([name, th(name).getAttribute('data-sort')]).toEqual([name, 'number']);
+    expect(shown('mid', 'Reasoning')).toEqual(['30', '30']);
+    expect(shown('large', 'Responses')).toEqual(['20', '20']);
+    await sortBy('Reasoning');
+    await sortBy('Reasoning');
+    expect(order().slice(0, 2)).toEqual(['mid', 'small']);
+    await choose('Hide token details');
+    expect(sorted()).toEqual([['Share', 'descending']]);
+    expect(order()).toEqual(byShare);
+    expect(headers()).toEqual(['Team', 'Share', 'Total', 'Input', 'Output', 'Turns', 'Cost']);
+    expect([...el.querySelectorAll('tbody tr')].every((tr) => tr.children.length === 7)).toBe(true);
+
+    // The order chosen stays for other pages, a refresh, and another grouping.
+    await sortBy('Total');
+    await press('Next');
+    expect(sorted()).toEqual([['Total', 'ascending']]);
+    expect(order()).toEqual(['small', 'large']);
+    await press('Previous');
+    expect(order()).toEqual(['mixed', 'small', 'large', 'mid', 'none']);
+    await choose('Refresh');
+    expect(order()).toEqual(['mixed', 'small', 'large', 'mid', 'none']);
+    const by = [...el.querySelectorAll('select')].find((s) => s.querySelector('option[value="model"]'))!;
+    by.value = 'model';
+    by.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(headers()[0]).toBe('Model');
+    expect(sorted()).toEqual([['Total', 'ascending']]);
+    expect(order()).toHaveLength(5);
   });
 
   it('shows read-only monthly reference target progress when configured and keeps toolbar within four controls', async () => {
