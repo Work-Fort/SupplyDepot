@@ -105,7 +105,7 @@ export function Plan(props: { client: Client; place: PlanPlace; onQuery: (query:
   };
 
   return (
-    <void-section role="region" aria-label="Plan">
+    <void-section class="depot-view" role="region" aria-label="Plan">
       <Toolbar
         actions={[
           { id: 'refresh', label: 'Refresh', run: refresh },
@@ -227,7 +227,6 @@ function Strip(props: { pool: QuotaPool; data: ListPoolsResponse; now: number; w
   const reserve = () => w()?.reserve ?? 0;
   return (
     <div class="depot-plan">
-      <span data-void-type="label">Plan</span>
       <div class="depot-plan-line">
         <Show when={w()}>
           <strong>{w()!.label}</strong>

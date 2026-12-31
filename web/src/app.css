@@ -2,15 +2,26 @@
 /* Only what the page patterns of @voidable/theme don't lay out. These rules are
    in no cascade layer, so they win from the theme: leave its elements' spacing alone. */
 
-/* The first tab's label starts where the heading does. */
-.depot-nav {
-  margin-inline-start: calc(var(--void-space-3, 0.75rem) * -1);
+/* The page is beside the sidebar without a <main>, which Scope has around the
+   whole UI, so it may be narrower than its widest table here. */
+.depot-shell > .depot {
+  min-inline-size: 0;
 }
 
 .depot-connection {
   display: inline-flex;
   align-items: center;
   gap: var(--void-space-2, 0.5rem);
+}
+
+/* The toolbar, first in its view, has the same room above and below: the theme's
+   gaps between the page's head and a section, and in a section, aren't equal. */
+.depot-view {
+  margin-block-start: calc(var(--void-gap-stack) - var(--void-gap-group));
+}
+
+.depot-view > .depot-toolbar {
+  margin-block-end: calc(var(--void-gap-stack) - var(--void-gap-inside));
 }
 
 /* One line at every width: its fields give way, its menu stays at the end. */
@@ -41,6 +52,12 @@
   margin: 0;
   color: var(--void-color-text-muted);
   font-size: 0.875em;
+}
+
+/* At the end of its link; after .depot-muted, whose margin it replaces. */
+.depot-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .depot-connection[data-stale] {
@@ -424,13 +441,12 @@
 }
 
 @media (width < 48rem) {
-  /* The connection goes beside the heading, so that the links have the whole line. */
+  /* The connection goes beside the heading, so that the words below have the whole line. */
   .depot .depot-state {
     grid-row: 1;
   }
 
-  .depot-lead,
-  .depot-nav {
+  .depot-lead {
     grid-column: 1 / -1;
   }
 

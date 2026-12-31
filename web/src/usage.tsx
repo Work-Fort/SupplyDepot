@@ -96,7 +96,7 @@ export function Usage(props: { client: Client; fort?: string; report: Report; on
   );
 
   return (
-    <void-section role="region" aria-label="Usage reports">
+    <void-section class="depot-view" role="region" aria-label="Usage reports">
       <Toolbar
         actions={[
           { id: 'refresh', label: 'Refresh', run: refresh },
