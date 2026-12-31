@@ -93,3 +93,288 @@
 .depot td {
   font-variant-numeric: tabular-nums;
 }
+
+/* The whole card opens its plan; its other link stays above that. */
+.depot void-card[data-pool] {
+  position: relative;
+}
+
+.depot void-card-title a {
+  text-decoration: none;
+}
+
+.depot void-card-title a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.depot void-card-footer a {
+  position: relative;
+}
+
+.depot-figure {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The plan's figures. */
+.depot-plan,
+.depot-facts,
+.depot-models {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-2, 0.5rem);
+  min-inline-size: 0;
+}
+
+.depot-plan-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-2, 0.5rem) var(--void-space-4, 1rem);
+}
+
+.depot-plan-line > void-progress {
+  flex: 1 1 14rem;
+  inline-size: auto;
+}
+
+.depot-plan-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-2, 0.5rem) var(--void-space-4, 1rem);
+}
+
+/* The donut beside the ranking. */
+.depot-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: var(--void-space-8, 2rem);
+}
+
+.depot-share,
+.depot-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.depot-share {
+  gap: var(--void-space-3, 0.75rem);
+}
+
+.depot-donut {
+  display: grid;
+  place-items: center;
+  inline-size: min(100%, 15rem);
+  aspect-ratio: 1;
+}
+
+.depot-donut > * {
+  grid-area: 1 / 1;
+}
+
+.depot-donut > svg {
+  inline-size: 100%;
+}
+
+.depot-readout {
+  display: flex;
+  flex-direction: column;
+  inline-size: 55%;
+  pointer-events: none;
+}
+
+.depot-readout > strong {
+  font-size: 1.75rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.depot-readout > span,
+.depot-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One colour for each segment and its rows. The theme's status colours mean a state, and look
+   alike to a colour-blind reader in this order; these six hold apart on light and dark. */
+.depot [data-segment] {
+  --depot-segment: var(--void-color-text-muted);
+}
+
+.depot [data-segment='1'] {
+  --depot-segment: var(--void-blue-500);
+}
+
+.depot [data-segment='2'] {
+  --depot-segment: var(--void-orange-600);
+}
+
+.depot [data-segment='3'] {
+  --depot-segment: var(--void-purple-500);
+}
+
+.depot [data-segment='4'] {
+  --depot-segment: var(--void-amber-600);
+}
+
+.depot [data-segment='5'] {
+  --depot-segment: var(--void-pink-500);
+}
+
+.depot [data-segment='6'] {
+  --depot-segment: var(--void-green-600);
+}
+
+.depot [data-segment='elsewhere'] {
+  --depot-segment: var(--void-color-border-control);
+}
+
+.depot [data-segment='left'] {
+  --depot-segment: var(--void-color-bg-active);
+}
+
+.depot-arc {
+  stroke: var(--depot-segment);
+  cursor: pointer;
+}
+
+.depot-arc-ring {
+  stroke: var(--void-color-text);
+  pointer-events: none;
+}
+
+.depot-hatch-ground {
+  fill: var(--void-color-bg-active);
+}
+
+.depot-hatch-line {
+  fill: var(--void-color-text-muted);
+}
+
+/* However many projects are in the group, the list scrolls and not the page. */
+.depot-ranking {
+  max-block-size: 26rem;
+  overflow-y: auto;
+  border-radius: var(--void-radius-md, 0.375rem);
+}
+
+.depot-ranking:focus-visible {
+  outline: 2px solid var(--void-color-border-focus);
+  outline-offset: 2px;
+}
+
+.depot-row {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-3, 0.75rem);
+  min-block-size: 2rem;
+  border-radius: var(--void-radius-md, 0.375rem);
+  cursor: pointer;
+}
+
+/* The room at both ends of a row. */
+.depot-row::before,
+.depot-row::after {
+  content: '';
+}
+
+.depot-row[aria-level='2']::before {
+  inline-size: var(--void-space-4, 1rem);
+}
+
+.depot-row[aria-selected='true'] {
+  background: color-mix(in srgb, var(--void-color-bg-hover), var(--void-color-bg-active));
+}
+
+.depot-row[data-segment='left'] {
+  color: var(--void-color-text-muted);
+}
+
+.depot-swatch {
+  flex: none;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-radius: 2px;
+  background: var(--depot-segment);
+}
+
+.depot-row[data-segment='left'] > .depot-swatch {
+  box-shadow: inset 0 0 0 1px var(--void-color-border-strong);
+}
+
+.depot-name {
+  flex: 1;
+}
+
+.depot-chevron {
+  display: inline-block;
+  margin-inline-end: var(--void-space-1, 0.25rem);
+}
+
+.depot-row[data-state='near'] > .depot-figure {
+  color: var(--void-color-warning);
+}
+
+.depot-row[data-state='over'] > .depot-figure {
+  color: var(--void-color-error);
+}
+
+/* The budgets are a column, also where there is none. */
+.depot-budget {
+  min-inline-size: 3.5rem;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* The one selected. */
+.depot-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-content: start;
+  gap: var(--void-space-6, 1.5rem) var(--void-space-8, 2rem);
+  min-block-size: 10rem;
+}
+
+.depot-detail::before {
+  content: '';
+  grid-column: 1 / -1;
+  border-block-start: 1px solid var(--void-color-border);
+}
+
+.depot-facts {
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+@media (width < 48rem) {
+  /* The connection goes beside the heading, so that the links have the whole line. */
+  .depot .depot-state {
+    grid-row: 1;
+  }
+
+  .depot-lead,
+  .depot-nav {
+    grid-column: 1 / -1;
+  }
+
+  .depot-stage,
+  .depot-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .depot-plan-line > void-progress {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .depot-plan-state {
+    order: 2;
+  }
+}

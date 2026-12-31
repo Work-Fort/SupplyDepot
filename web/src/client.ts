@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
+  AccountReportSchema,
   fromWireJson,
   ListPoolsResponseSchema,
   UsageReportResponseSchema,
+  type AccountReport,
   type ListPoolsResponse,
   type UsageReportResponse,
 } from '@workfort/proto';
@@ -25,8 +27,12 @@ export class APIError extends Error {
 
 export interface Client {
   pools(signal: AbortSignal): Promise<ListPoolsResponse>;
+  status(provider: string, account: string, signal: AbortSignal): Promise<AccountReport>;
   usage(query: URLSearchParams, signal: AbortSignal): Promise<UsageReportResponse>;
 }
+
+/** To the service a "+" in a query is itself, not a space. */
+const encode = (query: URLSearchParams) => query.toString().replaceAll('+', '%20');
 
 /** Longer than any answer takes; a request that hangs is a lost connection. */
 const TIMEOUT = 30_000;
@@ -62,7 +68,9 @@ export function createClient(apiBase: string): Client {
 
   return {
     pools: async (signal) => fromWireJson(ListPoolsResponseSchema, (await get('/v1/pools', signal)) as never),
+    status: async (provider, account, signal) =>
+      fromWireJson(AccountReportSchema, (await get(`/v1/status?${encode(new URLSearchParams({ provider, account }))}`, signal)) as never),
     usage: async (query, signal) =>
-      fromWireJson(UsageReportResponseSchema, (await get(`/v1/reports/usage?${query}`, signal)) as never),
+      fromWireJson(UsageReportResponseSchema, (await get(`/v1/reports/usage?${encode(query)}`, signal)) as never),
   };
 }

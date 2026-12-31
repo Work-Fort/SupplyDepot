@@ -4,12 +4,12 @@ import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { Client } from './client';
 import { count, moment, span, UNKNOWN } from './format';
 import { Link } from './nav';
-import { createQuery, type Query } from './query';
-import { START } from './route';
+import { createQuery, type Answer, type Query } from './query';
+import { planOf, usageOf } from './route';
 import { Refusal, Unreachable } from './status';
 import { Toolbar } from './toolbar';
 
-const POLL = 30_000;
+export const POLL = 30_000;
 /** Cards drawn at first; "Show more" draws as many again. */
 const PAGE = 48;
 
@@ -19,20 +19,22 @@ const ZONES = [
   { from: 30, to: 100, color: 'var(--void-color-success)' },
 ];
 
-const usedColor = (used: number) => (used >= 90 ? 'error' : used >= 70 ? 'warning' : 'success');
+export const usedColor = (used: number) => (used >= 90 ? 'error' : used >= 70 ? 'warning' : 'success');
+
+/** The service's time now, whatever this computer's clock says. Ages go on while it can't be reached. */
+export function createServerNow(answer: () => Answer<ListPoolsResponse>) {
+  const [now, setNow] = createSignal(Date.now());
+  const timer = setInterval(() => setNow(Date.now()), 10_000);
+  onCleanup(() => clearInterval(timer));
+  return (data: ListPoolsResponse) => Number(data.at) + Math.max(0, now() - answer().at);
+}
 
 export function Pools(props: { client: Client; onQuery: (query: Query) => void }) {
   const { answer, reload } = createQuery(() => 'pools', (_, signal) => props.client.pools(signal), POLL);
   props.onQuery({ answer });
   const [search, setSearch] = createSignal('');
   const [shown, setShown] = createSignal(PAGE);
-  // Ages go on while the service can't be reached.
-  const [now, setNow] = createSignal(Date.now());
-  const timer = setInterval(() => setNow(Date.now()), 10_000);
-  onCleanup(() => clearInterval(timer));
-
-  /** The service's time now, whatever this computer's clock says. */
-  const serverNow = (data: ListPoolsResponse) => Number(data.at) + Math.max(0, now() - answer().at);
+  const serverNow = createServerNow(answer);
   const found = createMemo(() => {
     const words = search().toLowerCase().split(/\s+/).filter(Boolean);
     return (answer().data?.pools ?? []).filter((p) => {
@@ -118,42 +120,61 @@ export function Pools(props: { client: Client; onQuery: (query: Query) => void }
   );
 }
 
-function Pool(props: { pool: QuotaPool; data: ListPoolsResponse; now: number }) {
+interface PoolProps {
+  pool: QuotaPool;
+  data: ListPoolsResponse;
+  now: number;
+}
+
+const ageOf = (p: PoolProps) => p.now - Number(p.pool.updatedAt);
+/** A reading that was fresh gets stale on screen too, without a new answer. */
+const isFresh = (p: PoolProps) => p.pool.fresh && ageOf(p) <= Number(p.data.freshForSeconds) * 1000;
+
+/** How a pool stands: the age of its reading, its limit, and whether to use it. */
+export function Badges(props: PoolProps) {
   const pool = () => props.pool;
-  const age = () => props.now - Number(pool().updatedAt);
-  // A reading that was fresh gets stale on screen too, without a new answer.
-  const fresh = () => pool().fresh && age() <= Number(props.data.freshForSeconds) * 1000;
+  const age = () => ageOf(props);
+  const fresh = () => isFresh(props);
   const estimated = () => pool().windows.some((w) => w.estimated);
+  return (
+    <void-cluster>
+      <void-badge size="sm" variant="outline" color={fresh() ? 'success' : 'warning'} title={`Last updated ${moment(Number(pool().updatedAt))}`}>
+        {fresh() ? 'Fresh' : 'Stale'} · {span(age())} ago
+      </void-badge>
+      <Show when={pool().limited}>
+        <void-badge size="sm" color="error">
+          Limit reached
+          {pool().retryAt !== undefined && Number(pool().retryAt) > props.now ? ` · ${span(Number(pool().retryAt) - props.now)} left` : ''}
+        </void-badge>
+      </Show>
+      <Show when={pool().id === props.data.recommended}>
+        <void-badge size="sm" color="info">
+          Recommended
+        </void-badge>
+      </Show>
+      <Show when={estimated()}>
+        <void-badge size="sm" title="Estimated from a configured token cap">
+          Estimated
+        </void-badge>
+      </Show>
+    </void-cluster>
+  );
+}
+
+function Pool(props: PoolProps) {
+  const pool = () => props.pool;
   const tightest = () => pool().windows.find((w) => w.window === pool().tightest)?.label || pool().tightest;
   const title = () => `${pool().provider} / ${pool().account}`;
   return (
-    <void-card data-pool={pool().id} data-fresh={String(fresh())}>
+    <void-card data-pool={pool().id} data-fresh={String(isFresh(props))}>
       <void-card-header>
-        <void-card-title>{pool().account}</void-card-title>
+        <void-card-title>
+          <Link to={planOf(pool())}>{pool().account}</Link>
+        </void-card-title>
         <void-card-description>{pool().provider}</void-card-description>
       </void-card-header>
       <void-card-body>
-        <void-cluster>
-          <void-badge size="sm" variant="outline" color={fresh() ? 'success' : 'warning'} title={`Last updated ${moment(Number(pool().updatedAt))}`}>
-            {fresh() ? 'Fresh' : 'Stale'} · {span(age())} ago
-          </void-badge>
-          <Show when={pool().limited}>
-            <void-badge size="sm" color="error">
-              Limit reached
-              {pool().retryAt !== undefined && Number(pool().retryAt) > props.now ? ` · ${span(Number(pool().retryAt) - props.now)} left` : ''}
-            </void-badge>
-          </Show>
-          <Show when={pool().id === props.data.recommended}>
-            <void-badge size="sm" color="info">
-              Recommended
-            </void-badge>
-          </Show>
-          <Show when={estimated()}>
-            <void-badge size="sm" title="Estimated from a configured token cap">
-              Estimated
-            </void-badge>
-          </Show>
-        </void-cluster>
+        <Badges pool={pool()} data={props.data} now={props.now} />
         <div class="depot-gauge">
           <Show when={pool().headroom !== undefined} fallback={<span class="depot-muted">Headroom unknown</span>}>
             <void-gauge
@@ -176,14 +197,7 @@ function Pool(props: { pool: QuotaPool; data: ListPoolsResponse; now: number }) 
         </For>
       </void-card-body>
       <void-card-footer>
-        <Link
-          to={{
-            view: 'usage',
-            report: { ...START, steps: [{ filter: 'account', value: pool().account, provider: pool().provider }] },
-          }}
-        >
-          View usage
-        </Link>
+        <Link to={usageOf(pool())}>View usage</Link>
       </void-card-footer>
     </void-card>
   );

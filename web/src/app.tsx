@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, onCleanup, Show } from 'solid-js';
+import { createSignal, For, Match, onCleanup, Switch } from 'solid-js';
 import type { Client } from './client';
 import { Link, NavContext, type Nav } from './nav';
+import { Plan } from './plan';
 import { Pools } from './pools';
 import type { Query } from './query';
-import { parsePlace, placeHref, START, type Place, type Report } from './route';
+import { parsePlace, placeHref, START, type Place, type PlanPlace, type Report } from './route';
 import { Connection } from './status';
 import { Usage } from './usage';
 import './app.css';
+
+const VIEWS: { name: string; to: Place }[] = [
+  { name: 'Plan', to: { view: 'plan' } },
+  { name: 'All pools', to: { view: 'pools' } },
+  { name: 'Usage reports', to: { view: 'usage', report: START } },
+];
 
 export function App(props: { client: Client; fort?: string; route?: string }) {
   const [place, setPlace] = createSignal<Place>(parsePlace(props.route), { ownedWrite: true });
@@ -20,7 +27,7 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
     },
     href: (to) => placeHref(props.fort, to),
   };
-  const home = nav.href({ view: 'pools' });
+  const home = nav.href({ view: 'plan' });
   const show = (address: string) => {
     const { pathname } = new URL(address, 'http://ui');
     if (pathname === home || pathname.startsWith(`${home}/`)) setPlace(parsePlace(address));
@@ -41,35 +48,44 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
     const p = place();
     return p.view === 'usage' ? p.report : START;
   };
-  const inUsage = () => place().view === 'usage';
+  const plan = (): PlanPlace => {
+    const p = place();
+    return p.view === 'plan' ? p : { view: 'plan' };
+  };
   return (
     <NavContext value={nav}>
       <void-page width="wide" class="depot">
         <void-page-head>
           <h1>Quotas</h1>
+          <p class="depot-lead">Each project's share of your plan</p>
           <void-nav-menu aria-label="Quotas" class="depot-nav">
-            <void-nav-menu-item current={!inUsage()}>
-              <void-nav-menu-trigger>
-                <Link to={{ view: 'pools' }} current={!inUsage()}>
-                  Pools
-                </Link>
-              </void-nav-menu-trigger>
-            </void-nav-menu-item>
-            <void-nav-menu-item current={inUsage()}>
-              <void-nav-menu-trigger>
-                <Link to={{ view: 'usage', report: START }} current={inUsage()}>
-                  Usage reports
-                </Link>
-              </void-nav-menu-trigger>
-            </void-nav-menu-item>
+            <For each={VIEWS}>
+              {(view) => (
+                <void-nav-menu-item current={place().view === view.to.view}>
+                  <void-nav-menu-trigger>
+                    <Link to={view.to} current={place().view === view.to.view}>
+                      {view.name}
+                    </Link>
+                  </void-nav-menu-trigger>
+                </void-nav-menu-item>
+              )}
+            </For>
           </void-nav-menu>
-          <void-actions>
+          <void-actions class="depot-state">
             <Connection answer={query()?.answer()} />
           </void-actions>
         </void-page-head>
-        <Show when={inUsage()} fallback={<Pools client={props.client} onQuery={setQuery} />}>
-          <Usage client={props.client} report={report()} onQuery={setQuery} />
-        </Show>
+        <Switch>
+          <Match when={place().view === 'plan'}>
+            <Plan client={props.client} place={plan()} onQuery={setQuery} />
+          </Match>
+          <Match when={place().view === 'pools'}>
+            <Pools client={props.client} onQuery={setQuery} />
+          </Match>
+          <Match when={place().view === 'usage'}>
+            <Usage client={props.client} report={report()} onQuery={setQuery} />
+          </Match>
+        </Switch>
       </void-page>
     </NavContext>
   );

@@ -6,7 +6,7 @@ import { Show } from 'solid-js';
 import { clock } from './format';
 import type { Answer } from './query';
 
-const lost = (answer: Answer<unknown>) => answer.error?.unreachable === true;
+export const lost = (answer: Answer<unknown>) => answer.error?.unreachable === true;
 
 /** The state of the connection, for the head of the page. */
 export function Connection(props: { answer: Answer<unknown> | undefined }) {

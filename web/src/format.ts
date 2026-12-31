@@ -45,6 +45,21 @@ export function moment(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** `moment`, short enough for a line of figures. */
+export function day(ms: number): string {
+  return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+export const percent = (n: number) => `${n.toFixed(1)}%`;
+
+/** A percentage that someone set: 20%, or 12.5%. */
+export const setPercent = (n: number) => `${Number(n.toFixed(1))}%`;
+
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** `count`, shortened from a thousand on: 8K. */
+export const short = (n: bigint) => compact.format(n);
+
 export function clock(ms: number): string {
   return new Date(ms).toLocaleTimeString();
 }
