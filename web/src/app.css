@@ -47,6 +47,10 @@
   color: var(--void-color-warning);
 }
 
+.depot-connection[data-stale] > void-status-dot {
+  background: currentColor;
+}
+
 .depot-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
