@@ -71,7 +71,19 @@ describe('reports', () => {
   });
 
   it('ignores what an address can not mean', () => {
-    expect(parsePlace(undefined)).toEqual({ view: 'pools' });
+    expect(parsePlace(undefined)).toEqual({ view: 'plan' });
+    expect(parsePlace('/quotas?account=a')).toEqual({ view: 'plan' });
     expect(parsePlace('/forts/home/quotas/usage?by=x&range=9y&day=2026-13-45&account=a&toString=1')).toEqual({ view: 'usage', report: START });
+  });
+});
+
+describe('places', () => {
+  it.each([
+    ['/forts/home/quotas', { view: 'plan' }],
+    ['/forts/home/quotas?provider=claude&account=a+b%2Bc', { view: 'plan', provider: 'claude', account: 'a b+c' }],
+    ['/forts/home/quotas/pools', { view: 'pools' }],
+  ] as const)('has %s for an address', (address, place) => {
+    expect(parsePlace(address)).toEqual(place);
+    expect(placeHref('home', place)).toBe(address);
   });
 });

@@ -162,8 +162,9 @@ curl -H "Authorization: Bearer $KEY" "http://127.0.0.1:17300/v1/reports/usage?st
 
 ## Web UI
 
-`web/` is a module that Scope loads (`/quotas`): the pools, and usage reports that go from a team down to a run and its
-models. It is embedded with `-tags ui`, as `build:release` and the container image do.
+`web/` is a module that Scope loads (`/quotas`): one account's plan and each project's share of it, all pools
+(`/quotas/pools`), and usage reports that go from a team down to a run and its models (`/quotas/usage`). The plan needs
+`pools:read`, and its projects `usage:read`. It is embedded with `-tags ui`, as `build:release` and the container image do.
 
 ```sh
 mise run web:build                          # web/dist

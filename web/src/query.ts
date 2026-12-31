@@ -18,13 +18,13 @@ export interface Query {
 }
 
 /**
- * Asks a question whenever its key changes, and again every `poll`
+ * Asks a question whenever its key changes, unless it is undefined, and again every `poll`
  * milliseconds while the page is visible.
  *
  * An answer is kept when the service can't be reached, since it was true at
  * `at`. It is dropped when the service refuses, or when the question changes.
  */
-export function createQuery<T>(key: () => string, ask: (key: string, signal: AbortSignal) => Promise<T>, poll = 0) {
+export function createQuery<T>(key: () => string | undefined, ask: (key: string, signal: AbortSignal) => Promise<T>, poll = 0) {
   const [answer, setAnswer] = createSignal<Answer<T>>(
     { data: undefined, at: 0, error: undefined, loading: true },
     { ownedWrite: true },
@@ -40,9 +40,9 @@ export function createQuery<T>(key: () => string, ask: (key: string, signal: Abo
   };
 
   async function load(): Promise<void> {
-    if (current === undefined) return;
     clearTimeout(timer);
     running?.abort();
+    if (current === undefined) return;
     const mine = (running = new AbortController());
     show({ loading: true });
     try {

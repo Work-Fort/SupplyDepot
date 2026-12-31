@@ -27,7 +27,7 @@ const pool = (account: string, more: object = {}) => ({
   windows: [{ window: 'weekly', percent: 37.6, resetsAt: NOW + 120 * MINUTE, at: NOW, label: 'Weekly', tokens: null, estimated: false }],
   ...more,
 });
-const pools = (...list: object[]) => ({ at: NOW, freshForSeconds: 600, recommended: null, pools: list });
+const pools = (...list: object[]) => ({ at: NOW, freshForSeconds: 600, recommended: null as string | null, pools: list });
 
 const report = (more: object = {}) => ({
   rows: [
@@ -41,6 +41,71 @@ const report = (more: object = {}) => ({
   freshness: 'USAGE_FRESHNESS_STALE',
   ...more,
 });
+
+const tokens = (input: number, output: number, cacheWrite5m = 0, cacheWrite1h = 0, cacheRead = 0) => ({
+  input,
+  output,
+  cacheWrite5m,
+  cacheWrite1h,
+  cacheRead,
+  total: input + output + cacheWrite5m + cacheWrite1h + cacheRead,
+});
+const share = (percent: number | null, budget: number | null = null, state = 'none') => ({ percent, budget, state, tokens: tokens(1, 1) });
+const project = (name: string, weekly: object, session: object, more: object = {}) => ({
+  path: `/src/${name}`,
+  name,
+  reserveUser: false,
+  state: 'none',
+  lastActive: '2026-12-27T11:00:00Z',
+  byModel: {},
+  windowUsage: { weekly, session },
+  ...more,
+});
+const windowReport = (percent: number | null, more: object = {}) => ({
+  known: true,
+  shown: true,
+  percent,
+  resetsAt: '2026-12-29T12:00:00Z',
+  local: percent,
+  elsewhere: 0,
+  reserve: null,
+  reserveState: 'none',
+  calibration: { calibrated: false, steps: 0, stepsFromElsewhere: 0, error: 0 },
+  ...more,
+});
+/** What /v1/status says, with each window under its own key too, as the service sends it. */
+const accountReport = (more: object = {}) => {
+  const reports = {
+    weekly: windowReport(65, { elsewhere: 5, reserve: 10, calibration: { calibrated: true, steps: 42, stepsFromElsewhere: 1, error: 1.2 } }),
+    session: windowReport(20),
+  };
+  return {
+    provider: 'claude',
+    generatedAt: '2026-12-27T12:00:00Z',
+    windows: [
+      { id: 'weekly', label: 'weekly', primary: true, listed: true },
+      { id: 'session', label: 'session', primary: false, listed: true },
+    ],
+    windowReports: reports,
+    ...reports,
+    projects: [
+      project('docs', share(3), share(0)),
+      project('api', share(20, 15, 'over'), share(5), { byModel: { opus: tokens(8_000, 100_000, 300_000, 700_000, 2_500_000) } }),
+      project('web', share(14, 16, 'near'), share(15), { reserveUser: true, byModel: { sonnet: tokens(500, 4_000) } }),
+      project('data', share(9, 20, 'ok'), share(0)),
+      project('app', share(6), share(0)),
+      project('ops', share(4), share(0)),
+      project('lab', share(2.5), share(0)),
+      project('box', share(1.5), share(0)),
+      project('idle', share(0), share(0)),
+    ],
+    machines: [],
+    ...more,
+  };
+};
+/** Answers for the Plan view. */
+const plan = (status: (url: string) => unknown = () => accountReport(), list = pools(pool('a'))) => (url: string) =>
+  url.includes('/v1/status') ? status(url) : list;
 
 let el: HTMLElement;
 const fetched = vi.fn<(url: string) => unknown>();
@@ -127,7 +192,7 @@ describe('the module', () => {
   });
 
   it('stops asking once it is unmounted', async () => {
-    await open('/forts/home/quotas', () => pools(pool('a')));
+    await open('/forts/home/quotas/pools', () => pools(pool('a')));
     expect(fetched).toHaveBeenCalledTimes(1);
     expect(fetched).toHaveBeenLastCalledWith('/forts/home/api/supply-depot/v1/pools');
     unmount(el);
@@ -144,7 +209,8 @@ describe('the page', () => {
     [...css.replace(/\/\*.*?\*\//gs, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.trim() === selector).map((m) => m[2]!.trim());
 
   it.each([
-    ['Pools', '/forts/home/quotas', () => pools(pool('a'))],
+    ['Plan', '/forts/home/quotas', plan()],
+    ['Pools', '/forts/home/quotas/pools', () => pools(pool('a'))],
     ['Usage reports', '/forts/home/quotas/usage', () => report()],
   ])("has all of %s in the theme's page container", async (view, route, answer) => {
     await open(route, answer);
@@ -167,7 +233,7 @@ describe('the page', () => {
 
 describe('pools', () => {
   it('shows what is left, and tells stale readings from fresh ones', async () => {
-    await open('/forts/home/quotas', () =>
+    await open('/forts/home/quotas/pools', () =>
       pools(pool('a'), pool('b', { fresh: false, stale: true, headroom: null, updatedAt: NOW - 600 * MINUTE, limited: true, retryAt: NOW + 30 * MINUTE })),
     );
     const [a, b] = el.querySelectorAll('void-card');
@@ -178,12 +244,13 @@ describe('pools', () => {
     expect(b!.textContent).toContain('Limit reached · 30 min left');
     expect(b!.querySelector('void-gauge')).toBeNull();
     expect(el.querySelector('[data-kind="connection"]')).toBeNull();
-    expect(a!.querySelector('a')!.getAttribute('href')).toBe('/forts/home/quotas/usage?range=7d&by=flow_team_id&provider=claude&account=a');
+    expect(a!.querySelector('void-card-title a')!.getAttribute('href')).toBe('/forts/home/quotas?provider=claude&account=a');
+    expect(a!.querySelector('void-card-footer a')!.getAttribute('href')).toBe('/forts/home/quotas/usage?range=7d&by=flow_team_id&provider=claude&account=a');
   });
 
   it('keeps the pools when the connection is lost, and says so apart from their age', async () => {
     let up = true;
-    await open('/forts/home/quotas', () => {
+    await open('/forts/home/quotas/pools', () => {
       if (!up) throw new TypeError('Failed to fetch');
       return pools(pool('a'));
     });
@@ -203,7 +270,7 @@ describe('pools', () => {
 
   it('drops what it showed when the user may not see it any more', async () => {
     let allowed = true;
-    await open('/forts/home/quotas', () => (allowed ? pools(pool('a')) : [403, { ok: false, error: 'no' }]));
+    await open('/forts/home/quotas/pools', () => (allowed ? pools(pool('a')) : [403, { ok: false, error: 'no' }]));
     allowed = false;
     await vi.advanceTimersByTimeAsync(MINUTE);
     expect(el.querySelector('void-card')).toBeNull();
@@ -211,12 +278,193 @@ describe('pools', () => {
   });
 
   it('finds one of very many', async () => {
-    await open('/forts/home/quotas', () => pools(...Array.from({ length: 1500 }, (_, i) => pool(`acc-${i}`))));
+    await open('/forts/home/quotas/pools', () => pools(...Array.from({ length: 1500 }, (_, i) => pool(`acc-${i}`))));
     expect(el.querySelectorAll('void-card')).toHaveLength(48);
     el.querySelector('void-input')!.dispatchEvent(new CustomEvent('void-input', { detail: { value: 'claude 1499' } }));
     await settle();
     expect(text()).toContain('1 of 1500 pools');
     expect(el.querySelector('void-card')!.textContent).toContain('acc-1499');
+  });
+});
+
+describe('plan', () => {
+  const rows = () => [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+  const names = () => rows().map((r) => r.querySelector('.depot-name')!.textContent!.trim());
+  const row = (name: string) => rows().find((r) => r.querySelector('.depot-name')!.textContent!.trim() === name)!;
+  const chosen = () => rows().filter((r) => r.getAttribute('aria-selected') === 'true').map((r) => r.querySelector('.depot-name')!.textContent!.trim());
+  const segments = () => [...el.querySelectorAll('.depot-arc')].map((a) => a.getAttribute('data-segment'));
+  const readout = () => el.querySelector('.depot-readout')!.textContent!.replace(/\s+/g, ' ').trim();
+  const part = (selector: string) => el.querySelector(selector)!.textContent!.replace(/\s+/g, ' ');
+  const models = () => [...el.querySelectorAll('.depot-models tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent!.trim()));
+  const press = async (key: string) => {
+    el.querySelector('[role="tree"]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    await settle();
+  };
+  const pick = async (label: string, value: string) => {
+    const select = el.querySelector<HTMLSelectElement>(`void-select select[aria-label="${label}"]`)!;
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+  };
+
+  it('renders allot-style plan dashboard with donut, ranked breakdown, and model detail', async () => {
+    await open('/forts/home/quotas', plan());
+    expect(text()).toContain("Each project's share of your plan");
+    const strip = part('.depot-plan');
+    for (const words of ['Plan', 'Weekly', '65.0%', 'resets ', 'Calibrated · 42 steps · ±1.2 pts', 'Fresh · 5 min ago', 'Reserve · Weekly 10% held back for reserve users']) {
+      expect(strip).toContain(words);
+    }
+    expect(el.querySelector('.depot-plan void-progress')!.getAttribute('target')).toBe('90');
+
+    expect(segments()).toEqual(['1', '2', '3', '4', '5', '6', 'other', 'elsewhere', 'left', 'reserve']);
+    expect(readout()).toBe('~20.0%api');
+    expect(part('.depot-caption')).toMatch(/65\.0% used\s*35\.0% left · resets /);
+
+    expect(names()).toEqual(['api', 'web', 'data', 'app', 'ops', 'docs', 'Other projects', 'Elsewhere', 'Left']);
+    expect(row('api').textContent).toMatch(/~20\.0%\s*\/ 15%/);
+    expect(row('api').getAttribute('data-state')).toBe('over');
+    expect(row('web').getAttribute('data-state')).toBe('near');
+    expect(row('app').querySelector('.depot-budget')!.textContent).toBe('');
+    expect(row('Other projects').textContent).toContain('~4.0%');
+    expect(row('Left').textContent).toMatch(/Left\s*35\.0%/);
+
+    expect(part('.depot-detail')).toContain('Budget · Weekly 15%');
+    expect(part('.depot-detail')).toContain('Last active ');
+    expect(el.querySelector('.depot-detail a')!.getAttribute('href')).toBe('/forts/home/quotas/usage?range=7d&by=flow_team_id&provider=claude&account=a');
+    expect([...el.querySelectorAll('.depot-models th')].map((th) => th.textContent!.trim())).toEqual(['Model', 'Output', 'Input', 'Cache write', 'Cache read']);
+    expect(models()).toEqual([['opus', '100K', '8K', '1M', '2.5M']]);
+
+    row('web').click();
+    await settle();
+    expect(chosen()).toEqual(['web']);
+    expect(readout()).toBe('~14.0%web');
+    expect(models()).toEqual([['sonnet', '4K', '500', '0', '0']]);
+    expect(part('.depot-detail')).toContain('Reserve user');
+    await press('ArrowDown');
+    expect(chosen()).toEqual(['data']);
+    expect(part('.depot-models')).toContain('No model breakdown yet.');
+    await press('ArrowUp');
+    await press('ArrowUp');
+    expect(chosen()).toEqual(['api']);
+    expect(models()).toHaveLength(1);
+
+    // The pointer shows a project, and leaves the chosen one as it was.
+    el.querySelector('.depot-arc[data-segment="3"]')!.dispatchEvent(new MouseEvent('mouseenter'));
+    await settle();
+    expect(readout()).toBe('~9.0%data');
+    el.querySelector('.depot-arc')!.parentElement!.dispatchEvent(new MouseEvent('mouseleave'));
+    await settle();
+    expect(chosen()).toEqual(['api']);
+    el.querySelector('.depot-arc[data-segment="reserve"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(readout()).toBe('35.0%Left');
+    expect(part('.depot-detail')).toMatch(/Remaining quota\s*35\.0% left in Weekly/);
+
+    row('Other projects').click();
+    await settle();
+    expect(row('Other projects').getAttribute('aria-expanded')).toBe('true');
+    expect(names().slice(6)).toEqual(['Other projects', 'lab', 'box', 'Elsewhere', 'Left']);
+    await press('ArrowDown');
+    expect(readout()).toBe('~2.5%lab');
+    expect(el.querySelector('.depot-arc[data-segment="other"]')!.hasAttribute('data-selected')).toBe(true);
+    await press('ArrowUp');
+    await press('Enter');
+    expect(row('Other projects').getAttribute('aria-expanded')).toBe('false');
+    expect(names()).toHaveLength(9);
+  });
+
+  it('switches accounts and windows cleanly within the four-control toolbar limit', async () => {
+    const list = { ...pools(pool('a'), pool('my team+1')), recommended: 'claude:my team+1' };
+    await open(
+      '/forts/home/quotas',
+      plan((url) => (url.includes('account=a') ? accountReport() : accountReport({ projects: [project('solo', share(60), share(20))] })), list),
+    );
+    const controls = (line: Element) => line.querySelectorAll('a, void-button, void-input, void-select');
+    const check = () => {
+      for (const line of el.querySelectorAll('.depot-toolbar, void-page-head, void-actions, void-card-footer, .depot-plan, .depot-stage, .depot-detail')) {
+        expect(controls(line).length, line.outerHTML).toBeLessThanOrEqual(4);
+      }
+    };
+    // The recommended one at first. A "+" would be itself to the service, not a space.
+    expect(fetched).toHaveBeenLastCalledWith('/forts/home/api/supply-depot/v1/status?provider=claude&account=my%20team%2B1');
+    expect(text()).toContain('Recommended');
+    expect(names()).toContain('solo');
+    expect([...controls(el.querySelector('.depot-toolbar')!)].map((c) => (c.querySelector('select') ?? c).getAttribute('aria-label'))).toEqual(['Account', 'Window', 'More actions']);
+    expect(items().map((i) => i.textContent!.trim())).toEqual(['Refresh', 'View usage', 'All pools']);
+    check();
+
+    await pick('Account', 'claude:a');
+    expect(fetched).toHaveBeenLastCalledWith('/forts/home/api/supply-depot/v1/status?provider=claude&account=a');
+    expect(window.location.pathname + window.location.search).toBe('/forts/home/quotas?provider=claude&account=a');
+    expect(names()).not.toContain('solo');
+    expect(names()[0]).toBe('api');
+
+    await pick('Window', 'session');
+    expect(part('.depot-plan')).toContain('Session');
+    expect(part('.depot-plan')).toContain('20.0%');
+    expect(part('.depot-plan')).not.toContain('Reserve ·');
+    expect(part('.depot-caption')).toContain('20.0% used');
+    expect(segments()).toEqual(['1', '2', 'left']);
+    expect(names()).toEqual(['web', 'api', 'Left']);
+    // The service counts models in the primary window only, and that is said.
+    expect(el.querySelector('.depot-models [data-void-type="label"]')!.textContent).toBe('Weekly');
+
+    const before = fetched.mock.calls.length;
+    await choose('Refresh');
+    expect(fetched).toHaveBeenCalledTimes(before + 2);
+    await choose('All pools');
+    expect(window.location.pathname).toBe('/forts/home/quotas/pools');
+    check();
+    el.querySelectorAll<HTMLElement>('void-card-title a')[1]!.click();
+    await settle();
+    expect(names()).toContain('solo');
+    fetched.mockImplementation(() => report());
+    await choose('View usage');
+    expect(asked().searchParams.get('account')).toBe('my team+1');
+    expect(text()).toContain('Token');
+    check();
+  });
+
+  it('falls back gracefully when status returns 403 or has no projects', async () => {
+    await open('/forts/home/quotas', plan(() => [403, { ok: false, error: 'no' }]));
+    expect(part('.depot-plan')).toContain('37.6%');
+    expect(part('.depot-plan')).toContain('Weekly');
+    expect(text()).toContain('Project breakdown requires usage:read.');
+    expect(el.querySelector('void-alert')).toBeNull();
+    expect(el.querySelector('.depot-stage')).toBeNull();
+
+    await open('/forts/home/quotas', plan(() => accountReport({ projects: [] })));
+    expect(part('.depot-plan')).toContain('65.0%');
+    expect(text()).toContain('No project usage yet');
+    expect(text()).toContain('Usage appears here once projects run on this account.');
+
+    // A plan that reports no percentages, only tokens.
+    const metered = pool('a', { headroom: null, windows: [{ window: '5h', percent: null, resetsAt: null, at: NOW, label: '5 hours', tokens: 1200, estimated: false }] });
+    await open('/forts/home/quotas', plan(() => accountReport({ windows: [], windowReports: {} }), pools(metered)));
+    expect(part('.depot-plan')).toContain('Headroom unknown · 1,200 tokens');
+    expect(text()).toContain('No project usage yet');
+  });
+
+  it('keeps the breakdown when the connection is lost, and drops it when access is', async () => {
+    let status: () => unknown = () => accountReport();
+    await open('/forts/home/quotas', plan(() => status()));
+    status = () => [503, { ok: false, error: 'down' }];
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(names()).toContain('api');
+    expect(text()).toContain('Disconnected');
+    expect(el.querySelectorAll('[data-kind="connection"]')).toHaveLength(1);
+    status = () => [403, { ok: false, error: 'no' }];
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(names()).toEqual([]);
+    expect(text()).toContain('Project breakdown requires usage:read.');
+    expect(part('.depot-plan')).toContain('37.6%');
+  });
+
+  it('stays scannable with more than a thousand projects', async () => {
+    const many = Array.from({ length: 1200 }, (_, i) => project(`p${i}`, share(60 / 1200), share(0)));
+    await open('/forts/home/quotas', plan(() => accountReport({ projects: many })));
+    expect(rows()).toHaveLength(9);
+    expect(row('Other projects').textContent).toContain('~59.7%');
   });
 });
 
@@ -299,7 +547,7 @@ describe('the actions', () => {
       expect(trigger().closest('.depot-toolbar')).not.toBeNull();
       for (const line of lines()) expect(controls(line).length, line.outerHTML).toBeLessThanOrEqual(4);
     };
-    await open('/forts/home/quotas', () => pools(...Array.from({ length: 60 }, (_, i) => pool(`acc-${i}`))));
+    await open('/forts/home/quotas/pools', () => pools(...Array.from({ length: 60 }, (_, i) => pool(`acc-${i}`))));
     check();
     expect(controls(el.querySelector('.depot-toolbar')!).map((c) => c.localName)).toEqual(['void-input', 'void-button']);
     expect(menu()).toEqual(['Refresh', 'Clear search']);
@@ -319,7 +567,7 @@ describe('the actions', () => {
     ['click', choose],
     ['keyboard', chooseByKey],
   ])('reaches all overflow menu actions via keyboard and click: %s', async (_, pick) => {
-    await open('/forts/home/quotas', () => pools(pool('a'), pool('b')));
+    await open('/forts/home/quotas/pools', () => pools(pool('a'), pool('b')));
     expect(item('Clear search').hasAttribute('disabled')).toBe(true);
     await pick('Refresh');
     expect(fetched).toHaveBeenCalledTimes(2);
@@ -360,9 +608,9 @@ describe('the actions', () => {
 });
 
 describe('the head of the page', () => {
-  it('has the connection of the view on screen, and real links to both views', async () => {
+  it('has the connection of the view on screen, and real links to all views', async () => {
     let up = true;
-    await open('/forts/home/quotas', () => {
+    await open('/forts/home/quotas/pools', () => {
       if (!up) throw new TypeError('Failed to fetch');
       return pools(pool('a'));
     });
@@ -381,7 +629,7 @@ describe('the head of the page', () => {
   });
 
   it('says when no account has reported', async () => {
-    await open('/forts/home/quotas', () => pools());
+    await open('/forts/home/quotas/pools', () => pools());
     expect(text()).toContain('No pools yet');
     expect(text()).toContain('Accounts appear here after they report quota usage.');
   });

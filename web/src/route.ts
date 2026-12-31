@@ -57,9 +57,28 @@ export interface Report {
   steps: Step[];
 }
 
-export type Place = { view: 'pools' } | { view: 'usage'; report: Report };
+/** One plan; without an account, the view chooses one. */
+export interface PlanPlace {
+  view: 'plan';
+  provider?: string;
+  account?: string;
+}
+
+export type Place = PlanPlace | { view: 'pools' } | { view: 'usage'; report: Report };
 
 export const START: Report = { range: '7d', by: 'flow_team_id', steps: [] };
+
+interface Account {
+  provider: string;
+  account: string;
+}
+
+export const planOf = ({ provider, account }: Account): Place => ({ view: 'plan', provider, account });
+
+export const usageOf = ({ provider, account }: Account): Place => ({
+  view: 'usage',
+  report: { ...START, steps: [{ filter: 'account', value: account, provider }] },
+});
 
 const isDimension = (s: string | null): s is Dimension => s !== null && Object.hasOwn(DIMENSIONS, s);
 const isRange = (s: string | null): s is Range => s !== null && Object.hasOwn(RANGES, s);
@@ -67,8 +86,12 @@ const isRange = (s: string | null): s is Range => s !== null && Object.hasOwn(RA
 /** Reads an address, with or without the fort that Scope puts before it. */
 export function parsePlace(route: string | undefined): Place {
   const url = new URL(route ?? '/quotas', 'http://ui');
-  if (!/\/quotas\/usage\/?$/.test(url.pathname)) return { view: 'pools' };
   const q = url.searchParams;
+  if (/\/quotas\/pools\/?$/.test(url.pathname)) return { view: 'pools' };
+  if (!/\/quotas\/usage\/?$/.test(url.pathname)) {
+    const [provider, account] = [q.get('provider'), q.get('account')];
+    return provider && account ? { view: 'plan', provider, account } : { view: 'plan' };
+  }
   const steps: Step[] = [];
   for (const [name, value] of q) {
     if (!value || !isDimension(name) || name === 'day' || name === 'hour') continue;
@@ -105,7 +128,11 @@ function putSteps(q: URLSearchParams, steps: Step[]) {
 
 export function placeHref(fort: string | undefined, place: Place): string {
   const base = `${fort ? `/forts/${encodeURIComponent(fort)}` : ''}/quotas`;
-  if (place.view === 'pools') return base;
+  if (place.view === 'pools') return `${base}/pools`;
+  if (place.view === 'plan') {
+    const { provider, account } = place;
+    return provider && account ? `${base}?${new URLSearchParams({ provider, account })}` : base;
+  }
   const { range, by, steps } = place.report;
   const q = new URLSearchParams(typeof range === 'string' ? { range, by } : { day: range.day, by });
   putSteps(q, steps);
