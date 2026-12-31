@@ -176,6 +176,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   window.history.replaceState(null, '', '/');
+  window.localStorage.clear();
 });
 
 describe('the packages', () => {
@@ -474,8 +475,8 @@ describe('usage reports', () => {
     await choose('Show token details');
     const rows = [...el.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent!.trim()));
     expect(rows).toEqual([
-      ['tm_1', '3,050', '900', '1,800', '—', '—', '350', '—', '2', '3 (1 failed)', '—'],
-      ['Unattributed', '0', '—', '—', '—', '—', '—', '—', '1', '—', '—'],
+      ['tm_1', '100.0%', '3,050', '900', '1,800', '—', '—', '350', '—', '2', '3 (1 failed)', '—'],
+      ['Unattributed', '0.0%', '0', '—', '—', '—', '—', '—', '—', '1', '—', '—'],
     ]);
     expect(el.querySelector('void-stat[label="Cost"]')!.getAttribute('value')).toBe('$1.50 + €2.00');
     expect(text()).toContain('Stale · updated 10 h ago');
@@ -526,6 +527,131 @@ describe('usage reports', () => {
     expect(text()).toContain('No quota data is loaded yet.');
   });
 
+  const usd = (dollars: number) => ({ micros: String(dollars * 1e6), currency: 'USD' });
+  const eur = (euros: number) => ({ micros: String(euros * 1e6), currency: 'EUR' });
+  const teamRow = (id: string, total: number | undefined, ...list: object[]) => ({
+    key: { flow_team_id: id },
+    metrics: { ...(total === undefined ? {} : { total: String(total) }), costs: list },
+  });
+
+  it('shows per-row usage share progress bars in usage reports', async () => {
+    const shares = () =>
+      [...el.querySelectorAll('tbody tr')].map((tr) => [tr.children[1]!.textContent!.trim(), tr.querySelector('void-progress')?.getAttribute('aria-label')]);
+    // By cost where all of it is in one currency, whatever the tokens say.
+    const byCost = [teamRow('a', 100, usd(30)), teamRow('b', 800, usd(10)), teamRow('c', 100)];
+    await open('/forts/home/quotas/usage', () => report({ rows: byCost, totals: { total: '1000', costs: [usd(40)] } }));
+    const expected = [
+      ['75.0%', 'a: 75.0% of total'],
+      ['25.0%', 'b: 25.0% of total'],
+      ['—', undefined],
+    ];
+    expect(headers()[1]).toBe('Share');
+    expect(shares()).toEqual(expected);
+    expect(Number(el.querySelector('tbody void-progress')!.getAttribute('value'))).toBe(75);
+    await choose('Show token details');
+    expect(shares()).toEqual(expected);
+
+    // By tokens where costs are in two currencies, or not reported.
+    for (const list of [[usd(40), eur(5)], []]) {
+      await open('/forts/home/quotas/usage', () =>
+        report({ rows: [teamRow('a', 100, ...list), teamRow('b', 900), teamRow('c', undefined)], totals: { total: '1000', costs: list } }),
+      );
+      expect(shares()).toEqual([
+        ['10.0%', 'a: 10.0% of total'],
+        ['90.0%', 'b: 90.0% of total'],
+        ['—', undefined],
+      ]);
+    }
+
+    // Nothing used has no shares.
+    await open('/forts/home/quotas/usage', () => report({ rows: [teamRow('a', 0)], totals: { total: '0', costs: [] } }));
+    expect(shares()).toEqual([['—', undefined]]);
+
+    const many = Array.from({ length: 1200 }, (_, i) => teamRow(`t${i}`, 5));
+    await open('/forts/home/quotas/usage', () => report({ rows: many, totals: { total: '6000', costs: [] } }));
+    expect(el.querySelectorAll('tbody void-progress')).toHaveLength(1200);
+  });
+
+  it('shows read-only monthly reference target progress when configured and keeps toolbar within four controls', async () => {
+    const KEY = 'workfort:supply-depot:home:monthly-target';
+    const line = () => el.querySelector('.depot-target');
+    const readout = () => [...line()!.children].map((c) => c.textContent!.trim()).filter(Boolean).join(' ');
+    const dialog = () => el.querySelector('void-dialog')!;
+    const button = (label: string) => [...dialog().querySelectorAll<HTMLElement>('void-button')].find((b) => b.textContent!.trim() === label)!;
+    const enter = async (value: number | null) => {
+      dialog().querySelector('void-number-input')!.dispatchEvent(new CustomEvent('void-input', { detail: { value } }));
+      await settle();
+    };
+    const press = async (label: string) => {
+      button(label).click();
+      await settle();
+      expect(dialog().hasAttribute('open')).toBe(false);
+    };
+    const isMonth = (url: string) => url.includes('page_size=1&') || url.endsWith('page_size=1');
+    let spent: object[] = [usd(500)];
+    const answer = (url: string) => report({ totals: { total: '3050', costs: isMonth(url) ? spent : [usd(120)] } });
+    await open('/forts/home/quotas/usage?range=7d&by=model&agent_id=agt_1', answer);
+    expect(line()).toBeNull();
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    await choose('Set reference target');
+    expect(dialog().hasAttribute('open')).toBe(true);
+    expect(dialog().querySelector('void-dialog-title')!.textContent).toBe('Monthly reference target');
+    expect(dialog().querySelector('void-field')!.getAttribute('label')).toBe('Monthly amount (USD)');
+    expect(dialog().querySelector('void-field-helper')!.textContent).toBe('Read-only display target. Does not limit usage.');
+    expect(button('Clear').hasAttribute('disabled')).toBe(true);
+    for (const none of [null, 0, -5]) {
+      await enter(none);
+      expect(button('Save').hasAttribute('disabled')).toBe(true);
+    }
+    await enter(2000);
+    await press('Save');
+
+    // The month's own total, not that of the report's range and filters.
+    expect(readout()).toBe('Monthly target $500.00 of $2,000.00 (25.0%)');
+    expect(line()!.querySelector('void-progress')!.getAttribute('value')).toBe('25');
+    expect(Object.fromEntries(asked().searchParams)).toEqual({
+      start: '2026-12-01T00:00:00.000Z',
+      end: expect.stringMatching(/^2026-12-27T12:00/),
+      group_by: 'USAGE_GROUP_BY_PROVIDER',
+      page_size: '1',
+    });
+    // It stays in this browser: the service is only ever asked for reports.
+    expect(window.localStorage.getItem(KEY)).toBe('2000');
+    for (const [url] of fetched.mock.calls) expect(url).toMatch(/\/v1\/reports\/usage\?/);
+    expect(fetched.mock.calls.join()).not.toContain('2000');
+
+    const toolbar = el.querySelector('.depot-toolbar')!;
+    expect(toolbar.querySelectorAll('void-select, void-input, void-button')).toHaveLength(3);
+    expect(line()!.querySelectorAll('a, button, input, void-button, void-input, void-select')).toHaveLength(0);
+
+    // Over the target the bar is full, and Refresh asks for the month too.
+    spent = [usd(3000)];
+    await choose('Refresh');
+    expect(readout()).toBe('Monthly target $3,000.00 of $2,000.00 (150.0%)');
+    expect(line()!.querySelector('void-progress')!.getAttribute('value')).toBe('100');
+
+    // It is there again next time. Costs that aren't known, or in other currencies, have no percentage.
+    spent = [];
+    await open('/forts/home/quotas/usage', answer);
+    expect(readout()).toBe('Monthly target — of $2,000.00');
+    expect(line()!.querySelector('void-progress')).toBeNull();
+    spent = [usd(5), eur(2)];
+    await choose('Refresh');
+    expect(readout()).toBe('Monthly target $5.00 + €2.00 of $2,000.00');
+    expect(line()!.querySelector('void-progress')).toBeNull();
+
+    await choose('Set reference target');
+    await enter(9);
+    await press('Cancel');
+    expect(window.localStorage.getItem(KEY)).toBe('2000');
+    await choose('Set reference target');
+    expect(dialog().querySelector('void-number-input')!.getAttribute('value')).toBe('2000');
+    await press('Clear');
+    expect(line()).toBeNull();
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+  });
+
   it('says who can give the permission', async () => {
     await open('/forts/home/quotas/usage', () => [403, { ok: false, error: 'no permission to read reports' }]);
     expect(text()).toContain("You don't have permission to view usage reports. Ask an admin for reports:read or usage:read.");
@@ -558,7 +684,7 @@ describe('the actions', () => {
     await open('/forts/home/quotas/usage', () => report({ next_page_token: 'two' }));
     check();
     expect(controls(el.querySelector('.depot-toolbar')!).map((c) => c.localName)).toEqual(['void-select', 'void-select', 'void-button']);
-    expect(menu()).toEqual(['Refresh', 'Show token details', 'Reset filters']);
+    expect(menu()).toEqual(['Refresh', 'Show token details', 'Set reference target', 'Reset filters']);
     // The one line stays one line on a phone.
     expect(css).toMatch(/\.depot \.depot-toolbar \{\s*flex-wrap: nowrap;/);
   });
@@ -583,9 +709,9 @@ describe('the actions', () => {
     await pick('Refresh');
     expect(fetched).toHaveBeenCalledTimes(before + 1);
     await pick('Show token details');
-    expect(headers()).toHaveLength(11);
+    expect(headers()).toHaveLength(12);
     await pick('Hide token details');
-    expect(headers()).toHaveLength(6);
+    expect(headers()).toHaveLength(7);
     el.querySelector<HTMLElement>('tbody a')!.click();
     await settle();
     expect(asked().searchParams.get('flow_team_id')).toBe('tm_1');
@@ -597,11 +723,11 @@ describe('the actions', () => {
 
   it('defaults usage table to compact columns and toggles full breakdown', async () => {
     await open('/forts/home/quotas/usage', () => report());
-    const compact = ['Team', 'Total', 'Input', 'Output', 'Turns', 'Cost'];
+    const compact = ['Team', 'Share', 'Total', 'Input', 'Output', 'Turns', 'Cost'];
     expect(headers()).toEqual(compact);
-    expect([...el.querySelectorAll('tbody tr:first-child td')].map((td) => td.textContent!.trim())).toEqual(['tm_1', '3,050', '900', '350', '3 (1 failed)', '—']);
+    expect([...el.querySelectorAll('tbody tr:first-child td')].map((td) => td.textContent!.trim())).toEqual(['tm_1', '100.0%', '3,050', '900', '350', '3 (1 failed)', '—']);
     await choose('Show token details');
-    expect(headers()).toEqual(['Team', 'Total', 'Input', 'Cached input', 'Cache write 5m', 'Cache write 1h', 'Output', 'Reasoning', 'Responses', 'Turns', 'Cost']);
+    expect(headers()).toEqual(['Team', 'Share', 'Total', 'Input', 'Cached input', 'Cache write 5m', 'Cache write 1h', 'Output', 'Reasoning', 'Responses', 'Turns', 'Cost']);
     await choose('Hide token details');
     expect(headers()).toEqual(compact);
   });

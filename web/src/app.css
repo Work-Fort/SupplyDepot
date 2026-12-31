@@ -147,6 +147,28 @@
   gap: var(--void-space-2, 0.5rem) var(--void-space-4, 1rem);
 }
 
+/* A bar of one length in all rows, so that they compare at a glance. */
+.depot-row-share {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-2, 0.5rem);
+}
+
+.depot-row-share > void-progress {
+  flex: none;
+  inline-size: 6rem;
+}
+
+.depot-row-share > .depot-figure {
+  min-inline-size: 3.25rem;
+  text-align: end;
+}
+
+/* What it has besides Save and Cancel stays away from them. */
+.depot-clear {
+  margin-inline-end: auto;
+}
+
 /* The donut beside the ranking. */
 .depot-stage {
   display: grid;

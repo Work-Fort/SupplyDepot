@@ -83,7 +83,7 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
             <Pools client={props.client} onQuery={setQuery} />
           </Match>
           <Match when={place().view === 'usage'}>
-            <Usage client={props.client} report={report()} onQuery={setQuery} />
+            <Usage client={props.client} fort={props.fort} report={report()} onQuery={setQuery} />
           </Match>
         </Switch>
       </void-page>
