@@ -130,22 +130,22 @@ const ageOf = (p: PoolProps) => p.now - Number(p.pool.updatedAt);
 /** A reading that was fresh gets stale on screen too, without a new answer. */
 const isFresh = (p: PoolProps) => p.pool.fresh && ageOf(p) <= Number(p.data.freshForSeconds) * 1000;
 
-/** How a pool stands: the age of its reading, its limit, and whether to use it. */
-export function Badges(props: PoolProps) {
+/** How a pool stands: the age of its reading, its limit, and whether to use it, which alone is a badge. */
+export function Standing(props: PoolProps) {
   const pool = () => props.pool;
   const age = () => ageOf(props);
   const fresh = () => isFresh(props);
   const estimated = () => pool().windows.some((w) => w.estimated);
   return (
-    <void-cluster>
-      <void-badge size="sm" variant="outline" color={fresh() ? 'success' : 'warning'} title={`Last updated ${moment(Number(pool().updatedAt))}`}>
+    <void-cluster class="depot-standing">
+      <void-state color={fresh() ? 'success' : 'warning'} title={`Last updated ${moment(Number(pool().updatedAt))}`}>
         {fresh() ? 'Fresh' : 'Stale'} · {span(age())} ago
-      </void-badge>
+      </void-state>
       <Show when={pool().limited}>
-        <void-badge size="sm" color="error">
+        <void-state color="error">
           Limit reached
           {pool().retryAt !== undefined && Number(pool().retryAt) > props.now ? ` · ${span(Number(pool().retryAt) - props.now)} left` : ''}
-        </void-badge>
+        </void-state>
       </Show>
       <Show when={pool().id === props.data.recommended}>
         <void-badge size="sm" color="info">
@@ -153,9 +153,9 @@ export function Badges(props: PoolProps) {
         </void-badge>
       </Show>
       <Show when={estimated()}>
-        <void-badge size="sm" title="Estimated from a configured token cap">
+        <span class="depot-muted" title="Estimated from a configured token cap">
           Estimated
-        </void-badge>
+        </span>
       </Show>
     </void-cluster>
   );
@@ -174,7 +174,7 @@ function Pool(props: PoolProps) {
         <void-card-description>{pool().provider}</void-card-description>
       </void-card-header>
       <void-card-body>
-        <Badges pool={pool()} data={props.data} now={props.now} />
+        <Standing pool={pool()} data={props.data} now={props.now} />
         <div class="depot-gauge">
           <Show when={pool().headroom !== undefined} fallback={<span class="depot-muted">Headroom unknown</span>}>
             <void-gauge

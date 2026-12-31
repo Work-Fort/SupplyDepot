@@ -57,6 +57,11 @@
   gap: var(--void-space-4, 1rem);
 }
 
+/* A state's dot is nearer to its own words than to those before it. */
+.depot-standing {
+  column-gap: var(--void-space-4, 1rem);
+}
+
 .depot-skeleton {
   inline-size: 100%;
   block-size: 12rem;

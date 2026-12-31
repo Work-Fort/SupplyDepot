@@ -5,7 +5,7 @@ import { Breakdown, type Project } from './breakdown';
 import type { Client } from './client';
 import { capital, count, day, percent, setPercent } from './format';
 import { NavContext } from './nav';
-import { Badges, createServerNow, POLL, usedColor } from './pools';
+import { createServerNow, POLL, Standing, usedColor } from './pools';
 import { createQuery, type Query } from './query';
 import { planOf, usageOf, type PlanPlace } from './route';
 import { lost, Refusal, Unreachable } from './status';
@@ -261,7 +261,7 @@ function Strip(props: { pool: QuotaPool; data: ListPoolsResponse; now: number; w
               </span>
             )}
           </Show>
-          <Badges pool={props.pool} data={props.data} now={props.now} />
+          <Standing pool={props.pool} data={props.data} now={props.now} />
         </div>
       </div>
       <Show when={reserve() > 0}>
