@@ -140,6 +140,41 @@ func TestQuotasCommandStructuredFields(t *testing.T) {
 	}
 }
 
+// A used up window is critical however close its pace marker is, so its state
+// and its hint must not say different things.
+func TestQuotasCommandExhaustedStateMatchesHint(t *testing.T) {
+	unpaced := domain.PoolWindow{Window: "weekly", Label: "weekly", Percent: 100, ResetsAt: testNow + domain.Day, Pace: domain.PaceIdle}
+	for _, c := range []struct {
+		name        string
+		w           domain.PoolWindow
+		state, hint string
+		pace        string // in the table
+	}{
+		{"used up, marker at 97%", paced(100, 97, domain.PaceCritical), "Limit reached", "3 points over pace", "3 points over pace"},
+		{"used up, marker at 99%", paced(100, 99, domain.PaceCritical), "Limit reached", "1 point over pace", "1 point over pace"},
+		{"used up, marker at 99.8%", paced(100, 99.8, domain.PaceCritical), "Limit reached", "", "—"},
+		{"used up, marker at 40%", paced(100, 40, domain.PaceCritical), "Limit reached", "60 points over pace", "60 points over pace"},
+		{"used up, pace unknown", unpaced, "Limit reached", "", "—"},
+		{"critical, far over", paced(99, 80, domain.PaceCritical), "Over pace", "19 points over pace", "19 points over pace"},
+		{"critical, close", paced(99, 96, domain.PaceCritical), "Over pace", "3 points over pace", "3 points over pace"},
+		{"nearly used up, on pace", paced(99, 97, domain.PaceOn), "On pace", "On pace", "on pace"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := quotas(t, metered("kim", c.w))
+			m := a.Summary.Groups[0].Meters[0]
+			if m.State != c.state || m.TargetHint != c.hint {
+				t.Errorf("state %q, hint %q, not %q, %q", m.State, m.TargetHint, c.state, c.hint)
+			}
+			if m.State != "On pace" && m.TargetHint == "On pace" {
+				t.Errorf("state %q contradicts hint %q", m.State, m.TargetHint)
+			}
+			if !strings.Contains(a.GetBody(), " used | "+c.pace+" |") {
+				t.Errorf("no %q in body: %s", c.pace, a.GetBody())
+			}
+		})
+	}
+}
+
 func TestQuotasTones(t *testing.T) {
 	level := func(percent float64) domain.PoolWindow {
 		return domain.PoolWindow{Window: "w", Percent: percent, Pace: domain.PaceIdle}
