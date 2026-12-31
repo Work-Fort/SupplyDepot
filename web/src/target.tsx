@@ -54,19 +54,27 @@ export function Target(props: { target: number; spent: readonly UsageCost[] }) {
     const [cost, ...others] = props.spent;
     return cost?.currency === CURRENCY && others.length === 0 ? (Number(cost.micros ?? 0n) / 1e6 / props.target) * 100 : undefined;
   };
-  const readout = () => {
+  const spent = () => (props.spent.length > 0 ? costs(props.spent) : UNKNOWN);
+  const allowance = () => {
     const of = costs([{ currency: CURRENCY, micros: BigInt(Math.round(props.target * 1e6)) } as UsageCost]);
-    const spent = props.spent.length > 0 ? costs(props.spent) : UNKNOWN;
-    return `${spent} of ${of}${used() === undefined ? '' : ` (${percent(used()!)})`}`;
+    return `of ${of}${used() === undefined ? '' : ` (${percent(used()!)})`}`;
   };
+  // It takes the theme's accent, as the rows' bars do, until it nears the target.
+  const color = () => (usedColor(used()!) === 'success' ? undefined : usedColor(used()!));
   return (
-    <div class="depot-plan-line depot-target">
-      <strong>Monthly target</strong>
-      <Show when={used() !== undefined}>
-        <void-progress size="sm" value={Math.min(100, used()!)} color={usedColor(used()!)} aria-label={`Monthly target: ${readout()}`} />
-      </Show>
-      <span class="depot-figure">{readout()}</span>
-    </div>
+    <void-card class="depot-target">
+      <void-card-header>
+        <void-card-title>Monthly target</void-card-title>
+      </void-card-header>
+      <void-card-body>
+        <Show when={used() !== undefined}>
+          <void-progress size="lg" value={Math.min(100, used()!)} color={color()} aria-label={`Monthly target: ${spent()} ${allowance()}`} />
+        </Show>
+        <p class="depot-target-figures">
+          <strong>{spent()}</strong> <span>{allowance()}</span>
+        </p>
+      </void-card-body>
+    </void-card>
   );
 }
 

@@ -148,10 +148,10 @@ export function Usage(props: { client: Client; fort?: string; report: Report; on
         {(data) => (
           <>
             <Freshness data={data()} />
-            <Totals metrics={data().totals} />
             <Show when={target() !== undefined}>
               <Target target={target()!} spent={month.answer().data?.totals?.costs ?? []} />
             </Show>
+            <Totals metrics={data().totals} />
             <Show when={data().rows.length > 0} fallback={
               <void-empty bordered>
                 <h3>No matching usage</h3>

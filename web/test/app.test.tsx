@@ -603,7 +603,7 @@ describe('usage reports', () => {
   it('shows read-only monthly reference target progress when configured and keeps toolbar within four controls', async () => {
     const KEY = 'workfort:supply-depot:home:monthly-target';
     const line = () => el.querySelector('.depot-target');
-    const readout = () => [...line()!.children].map((c) => c.textContent!.trim()).filter(Boolean).join(' ');
+    const readout = () => line()!.textContent!.replace(/\s+/g, ' ').trim();
     const dialog = () => el.querySelector('void-dialog')!;
     const button = (label: string) => [...dialog().querySelectorAll<HTMLElement>('void-button')].find((b) => b.textContent!.trim() === label)!;
     const enter = async (value: number | null) => {
@@ -636,7 +636,13 @@ describe('usage reports', () => {
     await press('Save');
 
     // The month's own total, not that of the report's range and filters.
-    expect(readout()).toBe('Monthly target $500.00 of $2,000.00 (25.0%)');
+    expect(readout()).toBe('Monthly target$500.00 of $2,000.00 (25.0%)');
+    // A card of its own before the report's totals, where what is spent stands out.
+    expect(line()!.localName).toBe('void-card');
+    expect(line()!.nextElementSibling!.className).toBe('depot-stats');
+    expect(line()!.querySelector('void-card-title')!.textContent).toBe('Monthly target');
+    expect(line()!.querySelector('strong')!.textContent).toBe('$500.00');
+    expect(line()!.querySelector('void-progress')!.getAttribute('aria-label')).toBe('Monthly target: $500.00 of $2,000.00 (25.0%)');
     expect(line()!.querySelector('void-progress')!.getAttribute('value')).toBe('25');
     expect(Object.fromEntries(asked().searchParams)).toEqual({
       start: '2026-12-01T00:00:00.000Z',
@@ -656,17 +662,17 @@ describe('usage reports', () => {
     // Over the target the bar is full, and Refresh asks for the month too.
     spent = [usd(3000)];
     await choose('Refresh');
-    expect(readout()).toBe('Monthly target $3,000.00 of $2,000.00 (150.0%)');
+    expect(readout()).toBe('Monthly target$3,000.00 of $2,000.00 (150.0%)');
     expect(line()!.querySelector('void-progress')!.getAttribute('value')).toBe('100');
 
     // It is there again next time. Costs that aren't known, or in other currencies, have no percentage.
     spent = [];
     await open('/forts/home/quotas/usage', answer);
-    expect(readout()).toBe('Monthly target — of $2,000.00');
+    expect(readout()).toBe('Monthly target— of $2,000.00');
     expect(line()!.querySelector('void-progress')).toBeNull();
     spent = [usd(5), eur(2)];
     await choose('Refresh');
-    expect(readout()).toBe('Monthly target $5.00 + €2.00 of $2,000.00');
+    expect(readout()).toBe('Monthly target$5.00 + €2.00 of $2,000.00');
     expect(line()!.querySelector('void-progress')).toBeNull();
 
     await choose('Set reference target');
