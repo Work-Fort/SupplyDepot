@@ -15,6 +15,8 @@ export interface Answer<T> {
 /** A question that is being asked. */
 export interface Query {
   answer: () => Answer<unknown>;
+  /** Says that what was answered is old, and how old; undefined while it isn't. */
+  stale?: () => string | undefined;
 }
 
 /**

@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 // Two things can be wrong with what is on screen, and they are told apart: the
 // service can't be reached (Connection and Unreachable), or it can, but has heard
-// nothing new from the machines (the "Stale" badges of the views).
+// nothing new from the machines ("Stale", in the head or on the badges of the views).
 import { Show } from 'solid-js';
 import { clock } from './format';
 import type { Answer } from './query';
 
 export const lost = (answer: Answer<unknown>) => answer.error?.unreachable === true;
 
-/** The state of the connection, for the head of the page. */
-export function Connection(props: { answer: Answer<unknown> | undefined }) {
+/** The state of the connection, for the head of the page, or how old the data is if that is what is wrong. */
+export function Connection(props: { answer: Answer<unknown> | undefined; stale?: string }) {
   return (
     <Show when={props.answer && (props.answer.at > 0 || lost(props.answer)) && props.answer}>
-      {(answer) => (
-        <span class="depot-connection depot-muted">
-          <void-status-dot status={lost(answer()) ? 'offline' : 'online'} aria-label={lost(answer()) ? 'Disconnected' : 'Connected'} />
-          <span>{lost(answer()) ? 'Disconnected' : `Updated ${clock(answer().at)}`}</span>
-        </span>
-      )}
+      {(answer) => {
+        const stale = () => (lost(answer()) ? undefined : props.stale);
+        return (
+          <span class="depot-connection depot-muted" data-stale={stale() === undefined ? undefined : ''}>
+            <void-status-dot status={lost(answer()) ? 'offline' : stale() ? 'away' : 'online'} aria-label={lost(answer()) ? 'Disconnected' : 'Connected'} />
+            <span>{lost(answer()) ? 'Disconnected' : (stale() ?? `Updated ${clock(answer().at)}`)}</span>
+          </span>
+        );
+      }}
     </Show>
   );
 }

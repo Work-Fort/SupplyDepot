@@ -2,11 +2,12 @@
 import { UsageFreshness, type UsageMetrics, type UsageReportKey, type UsageReportResponse, type UsageReportRow } from '@workfort/proto';
 import { createMemo, createSignal, For, Show, useContext } from 'solid-js';
 import type { Client } from './client';
-import { costs, count, exact, span, UNKNOWN } from './format';
+import { costs, count, exact, percent, span, UNKNOWN } from './format';
 import { Link, NavContext } from './nav';
 import { createQuery, type Query } from './query';
 import { ALL_DIMENSIONS, DIMENSIONS, drill, RANGES, reportQuery, START, upTo, type Dimension, type Range, type Report } from './route';
 import { Refusal, Unreachable } from './status';
+import { createTarget, monthQuery, monthStart, Target, TargetDialog } from './target';
 import { Toolbar } from './toolbar';
 
 const PAGE = 50;
@@ -44,7 +45,7 @@ const COLUMNS: Column[] = [
 ];
 const COMPACT = COLUMNS.filter((c) => c.compact);
 
-export function Usage(props: { client: Client; report: Report; onQuery: (query: Query) => void }) {
+export function Usage(props: { client: Client; fort?: string; report: Report; onQuery: (query: Query) => void }) {
   const nav = useContext(NavContext);
   const go = (report: Report) => nav.go({ view: 'usage', report });
   const id = createMemo(() => JSON.stringify(props.report));
@@ -59,11 +60,22 @@ export function Usage(props: { client: Client; report: Report; onQuery: (query: 
     () => reportQuery(props.report, page().now, PAGE, page().tokens.at(-1)!).toString(),
     (query, signal) => props.client.usage(new URLSearchParams(query), signal),
   );
-  props.onQuery({ answer });
+  props.onQuery({ answer, stale: () => staleness(answer().data) });
   const [details, setDetails] = createSignal(false);
   const turn = (tokens: string[]) => setPages({ ...page(), tokens });
   // A range that ends now moves on, unless the service has to be asked the same again.
-  const refresh = () => (answer().error ? reload() : setPages({ of: id(), now: Date.now(), tokens: [''] }));
+  const refresh = () => {
+    if (answer().error) reload();
+    else setPages({ of: id(), now: Date.now(), tokens: [''] });
+    month.reload();
+  };
+  // The target is of a calendar month, so it has a total of its own: the report's is of any range and filters.
+  const [target, setTarget] = createTarget(props.fort);
+  const [asksTarget, setAsksTarget] = createSignal(false);
+  const month = createQuery(
+    () => (target() === undefined ? undefined : monthStart(page().now)),
+    (start, signal) => props.client.usage(monthQuery(start, Date.now()), signal),
+  );
 
   return (
     <void-section role="region" aria-label="Usage reports">
@@ -71,6 +83,7 @@ export function Usage(props: { client: Client; report: Report; onQuery: (query: 
         actions={[
           { id: 'refresh', label: 'Refresh', run: refresh },
           { id: 'details', label: details() ? 'Hide token details' : 'Show token details', run: () => setDetails(!details()) },
+          { id: 'target', label: 'Set reference target', run: () => setAsksTarget(true) },
           { id: 'reset', label: 'Reset filters', run: () => go(START), disabled: id() === JSON.stringify(START) },
         ]}
       >
@@ -104,6 +117,7 @@ export function Usage(props: { client: Client; report: Report; onQuery: (query: 
           </select>
         </void-select>
       </Toolbar>
+      <TargetDialog open={asksTarget()} target={target()} onSet={setTarget} onClose={() => setAsksTarget(false)} />
       <void-breadcrumbs aria-label="Selected usage">
         <void-breadcrumbs-list>
           <void-breadcrumbs-item aria-current={props.report.steps.length === 0 ? 'page' : undefined}>
@@ -134,6 +148,9 @@ export function Usage(props: { client: Client; report: Report; onQuery: (query: 
         {(data) => (
           <>
             <Freshness data={data()} />
+            <Show when={target() !== undefined}>
+              <Target target={target()!} spent={month.answer().data?.totals?.costs ?? []} />
+            </Show>
             <Totals metrics={data().totals} />
             <Show when={data().rows.length > 0} fallback={
               <void-empty bordered>
@@ -165,32 +182,28 @@ export function Usage(props: { client: Client; report: Report; onQuery: (query: 
 
 const ms = (t: { seconds: bigint } | undefined) => (t ? Number(t.seconds) * 1000 : 0);
 
-/** Whether the machines still send usage. It says nothing of the connection. */
+/** How old the usage is, when the machines have stopped sending it. It says nothing of the connection. */
+function staleness(data: UsageReportResponse | undefined): string | undefined {
+  const last = ms(data?.lastSuccessfulIngestAt);
+  if (!data || last === 0 || data.freshness === UsageFreshness.FRESH) return undefined;
+  return `Stale · updated ${span(ms(data.generatedAt) - last)} ago`;
+}
+
+/** What is wrong with the age of the usage; nothing while it is fresh. The age itself is in the page's head. */
 function Freshness(props: { data: UsageReportResponse }) {
-  const last = () => ms(props.data.lastSuccessfulIngestAt);
-  const age = () => span(ms(props.data.generatedAt) - last());
   return (
-    <void-cluster data-freshness={UsageFreshness[props.data.freshness]}>
-      <Show
-        when={last() > 0}
-        fallback={
+    <>
+      <Show when={ms(props.data.lastSuccessfulIngestAt) === 0}>
+        <void-cluster>
           <void-badge size="sm" variant="outline">
             Freshness unknown
           </void-badge>
-        }
-      >
-        <void-badge
-          size="sm"
-          variant="outline"
-          color={props.data.freshness === UsageFreshness.FRESH ? 'success' : 'warning'}
-        >
-          {props.data.freshness === UsageFreshness.FRESH ? 'Fresh' : 'Stale'} · updated {age()} ago
-        </void-badge>
-        <Show when={props.data.freshness === UsageFreshness.STALE}>
-          <span class="depot-muted">Recent usage may be missing.</span>
-        </Show>
+        </void-cluster>
       </Show>
-    </void-cluster>
+      <Show when={staleness(props.data) !== undefined && props.data.freshness === UsageFreshness.STALE}>
+        <p class="depot-muted">Recent usage may be missing.</p>
+      </Show>
+    </>
   );
 }
 
@@ -206,6 +219,18 @@ function Totals(props: { metrics: UsageMetrics | undefined }) {
   );
 }
 
+/**
+ * A row's percentage of the report's total: of its cost where that is in one
+ * currency, otherwise of its tokens. Undefined when either isn't known.
+ */
+function shareOf(row: UsageMetrics | undefined, totals: UsageMetrics | undefined): number | undefined {
+  const cost = totals?.costs.length === 1 ? totals.costs[0]! : undefined;
+  const [part, whole] = cost?.micros
+    ? [row?.costs.find((c) => c.currency === cost.currency)?.micros, cost.micros]
+    : [row?.total, totals?.total];
+  return part === undefined || !whole ? undefined : (Number(part) / Number(whole)) * 100;
+}
+
 function Rows(props: { report: Report; data: UsageReportResponse; columns: Column[] }) {
   const by = () => DIMENSIONS[props.report.by];
   return (
@@ -215,11 +240,12 @@ function Rows(props: { report: Report; data: UsageReportResponse; columns: Colum
           <thead>
             <tr>
               <th>{by().label}</th>
+              <th class="depot-share-head">Share</th>
               <For each={props.columns}>{(c) => <th data-align="end">{c.name}</th>}</For>
             </tr>
           </thead>
           <tbody>
-            <For each={props.data.rows}>{(row) => <Row report={props.report} row={row} columns={props.columns} />}</For>
+            <For each={props.data.rows}>{(row) => <Row report={props.report} row={row} totals={props.data.totals} columns={props.columns} />}</For>
           </tbody>
         </table>
       </void-table>
@@ -245,14 +271,23 @@ function name(key: UsageReportKey | undefined): string {
   }
 }
 
-function Row(props: { report: Report; row: UsageReportRow; columns: Column[] }) {
+function Row(props: { report: Report; row: UsageReportRow; totals: UsageMetrics | undefined; columns: Column[] }) {
   const metrics = () => props.row.metrics;
+  const share = () => shareOf(metrics(), props.totals);
   const next = () => drill(props.report, props.row.key);
   return (
     <tr>
       <td>
         <Show when={next()} fallback={name(props.row.key)}>
           {(report) => <Link to={{ view: 'usage', report: report() }}>{name(props.row.key)}</Link>}
+        </Show>
+      </td>
+      <td>
+        <Show when={share() !== undefined} fallback={UNKNOWN}>
+          <div class="depot-row-share">
+            <void-progress value={share()} aria-label={`${name(props.row.key)}: ${percent(share()!)} of total`} />
+            <span class="depot-figure">{percent(share()!)}</span>
+          </div>
         </Show>
       </td>
       <For each={props.columns}>

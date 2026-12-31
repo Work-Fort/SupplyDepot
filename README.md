@@ -174,6 +174,10 @@ cd web && pnpm dev                          # against SUPPLY_DEPOT_URL, http://1
 "Stale" in it means that the machines sent nothing new. A lost connection to the service is shown apart from that, and
 what was last received stays on screen.
 
+In the usage reports, a row's share is of the report's cost where all of it is in one currency, otherwise of its tokens.
+A monthly reference target is only kept in the browser and only shown: the service never learns of it, and it limits
+nothing. It is compared with the cost of all usage since the start of the calendar month (UTC), whatever the report shows.
+
 ## Command line
 
 `supply-depot` can also ask a running service what the [web UI](#web-ui) shows, and more:

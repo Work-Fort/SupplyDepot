@@ -43,6 +43,14 @@
   font-size: 0.875em;
 }
 
+.depot-connection[data-stale] {
+  color: var(--void-color-warning);
+}
+
+.depot-connection[data-stale] > void-status-dot {
+  background: currentColor;
+}
+
 .depot-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
@@ -145,6 +153,63 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--void-space-2, 0.5rem) var(--void-space-4, 1rem);
+}
+
+/* The bars take the room that the figures leave, one length in all rows, so
+   that they compare at a glance. */
+.depot-share-head {
+  inline-size: 40%;
+}
+
+.depot-row-share {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-2, 0.5rem);
+}
+
+.depot-row-share > void-progress {
+  flex: 1 1 8rem;
+  inline-size: auto;
+  min-inline-size: 8rem;
+}
+
+.depot-row-share > .depot-figure {
+  min-inline-size: 3.25rem;
+  text-align: end;
+}
+
+.depot-target h2 {
+  margin: 0 0 var(--void-space-3, 0.75rem);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* What is spent leads; what it is set against comes after it, at the end of the bar. */
+.depot-target-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0 var(--void-space-2, 0.5rem);
+  margin: 0;
+  color: var(--void-color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.depot-target void-progress + .depot-target-figures {
+  margin-block-start: var(--void-space-3, 0.75rem);
+}
+
+.depot-target-figures > strong {
+  color: var(--void-color-text);
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+/* What it has besides Save and Cancel stays away from them. */
+.depot-clear {
+  margin-inline-end: auto;
 }
 
 /* The donut beside the ranking. */
