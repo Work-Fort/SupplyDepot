@@ -190,7 +190,7 @@ describe('the packages', () => {
 
 describe('the module', () => {
   it('says the same as /ui/health', () => {
-    expect(manifest).toEqual({ name: 'supply-depot', label: 'Supply Depot', route: '/quotas', display: 'nav' });
+    expect(manifest).toEqual({ name: 'supply-depot', label: 'AI Usage', route: '/quotas', display: 'nav' });
   });
 
   it('stops asking once it is unmounted', async () => {
@@ -244,8 +244,8 @@ describe('the page', () => {
     expect(current()).toEqual([['Usage reports', 'page']]);
     expect(headings()).toEqual(['Usage reports', 'Tokens and turns by team, project, or agent']);
     const sidebar = el.querySelector('void-sidebar')!;
-    expect([sidebar.getAttribute('role'), sidebar.getAttribute('aria-label')]).toEqual(['navigation', 'Quotas']);
-    expect(flat(sidebar.querySelector('void-brand')!)).toBe('Quotas');
+    expect([sidebar.getAttribute('role'), sidebar.getAttribute('aria-label')]).toEqual(['navigation', 'AI Usage']);
+    expect(flat(sidebar.querySelector('void-brand')!)).toBe('AI Usage');
     for (const named of [sidebar.querySelector('void-brand')!, ...links()]) {
       expect(named.querySelector('svg[aria-hidden="true"]')!.getAttribute('fill')).toBe('none');
     }
@@ -366,6 +366,7 @@ describe('pools', () => {
     up = false;
     await vi.advanceTimersByTimeAsync(MINUTE);
     expect(text()).toContain('Disconnected');
+    expect(el.querySelector('[data-kind="connection"] void-alert-title')!.textContent).toBe("Can't reach AI Usage");
     expect(el.querySelector('[data-kind="connection"]')!.textContent).toMatch(/Showing data from .+\. It may be out of date\. Retrying automatically\./);
     expect(el.querySelector('void-card')!.getAttribute('data-fresh')).toBe('true');
     // Its last reading gets old meanwhile: 5 minutes at first, and fresh for 10.

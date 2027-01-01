@@ -30,7 +30,7 @@ export function Unreachable(props: { answer: Answer<unknown>; retries?: boolean 
   return (
     <Show when={lost(props.answer)}>
       <void-alert color="error" data-kind="connection">
-        <void-alert-title>Can't reach Supply Depot</void-alert-title>
+        <void-alert-title>Can't reach AI Usage</void-alert-title>
         <void-alert-description>
           {props.answer.data === undefined
             ? 'No quota data is loaded yet.'

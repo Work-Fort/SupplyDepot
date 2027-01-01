@@ -132,7 +132,7 @@ func (a *API) manifest(w http.ResponseWriter, r *http.Request, hash string) {
 	}
 	write(w, code, &commonv1.ServiceManifest{
 		Name:                "supply-depot",
-		Label:               "Supply Depot",
+		Label:               "AI Usage",
 		Route:               "/quotas",
 		Display:             "nav",
 		Version:             &a.Version,
