@@ -65,8 +65,11 @@ func TestPolicy(t *testing.T) {
 		{cert("all-reads"), domain.CapRead, true}, {cert("all-reads"), domain.CapPolicyRead, false}, {cert("all-reads"), domain.CapPush, false},
 		{cert("all-pushes"), domain.CapPushReadings, true}, {cert("all-pushes"), domain.CapPushLimits, false}, {cert("boss"), domain.CapPushLimits, true},
 		{cert("flow"), domain.CapPushLimits, true}, {cert("flow"), domain.CapPush, false}, {cert("flow"), domain.CapPushReadings, false},
-		{cert("node-1"), domain.CapPushLimits, false}, {cert("operator"), domain.CapPushLimits, false},
-		{cert("operator"), domain.CapPolicyRead, true}, {cert("operator"), domain.CapPolicyAdmin, false},
+		{cert("node-1"), domain.CapPushLimits, false},
+		// A delegated admin may do everything but administer the policy.
+		{cert("operator"), domain.CapPush, true}, {cert("operator"), domain.CapPushReadings, true}, {cert("operator"), domain.CapPushLimits, true},
+		{cert("operator"), domain.CapPools, true}, {cert("operator"), domain.CapRead, true}, {cert("operator"), domain.CapReports, true},
+		{cert("operator"), domain.CapPolicyRead, true}, {cert("operator"), domain.CapPolicyOperate, true}, {cert("operator"), domain.CapPolicyAdmin, false},
 		{user("kim"), domain.CapPushReadings, true}, {cert("elk"), domain.CapPushReadings, true}, {cert("kim"), domain.CapPushReadings, false},
 	} {
 		if got := b.Decide(c.who, c.what); got.Allowed != c.want {
@@ -88,11 +91,14 @@ func TestPolicy(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
-	if got := names(b.WhoMay(domain.CapPushReadings)); got != "all-pushes boss elk user:kim user:root" {
+	if got := names(b.WhoMay(domain.CapPushReadings)); got != "all-pushes boss elk operator user:kim user:root" {
 		t.Errorf("who may push readings: %s", got)
 	}
-	if got := names(unknown.WhoMay(domain.CapPushReadings)); got != "all-pushes boss team:moose" {
+	if got := names(unknown.WhoMay(domain.CapPushReadings)); got != "all-pushes boss operator team:moose" {
 		t.Errorf("who may, without teams: %s", got)
+	}
+	if got := names(b.WhoMay(domain.CapPolicyAdmin)); got != "boss user:root" {
+		t.Errorf("who may administer the policy: %s", got)
 	}
 	if got := b.Decide(cert("node-1"), domain.CapPush).Sources; len(got) != 1 || got[0] != (domain.GrantSource{Rule: "rules[0]", Matched: "group:nodes", Grant: "usage:push"}) {
 		t.Errorf("sources: %+v", got)

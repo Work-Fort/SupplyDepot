@@ -27,10 +27,12 @@ const (
 	// CapReports is for one's own teams only; CapRead is for everyone's usage.
 	CapReports    Capability = "allot:reports:read"
 	CapPolicyRead Capability = "allot:policy:read"
-	// CapPolicyOperate is the delegated admin's: every change to the policy but
-	// granting or revoking CapPolicyAdmin.
+	// CapPolicyOperate is the delegated admin's: every capability but
+	// CapPolicyAdmin, those added later included.
 	CapPolicyOperate Capability = "allot:policy:operate"
-	CapPolicyAdmin   Capability = "allot:policy:admin"
+	// CapPolicyAdmin is every capability. Only its holders may grant, change or
+	// revoke it.
+	CapPolicyAdmin Capability = "allot:policy:admin"
 )
 
 // CapabilityInfo describes a capability to whoever edits the policy.
@@ -44,7 +46,8 @@ type CapabilityInfo struct {
 	// leave them out, an access key never has them, and a hub's "*" doesn't
 	// become them. Who edits the policy sees them marked.
 	Privileged bool
-	// Implies are what its holders may do besides.
+	// Implies are what its holders may do besides. The admin tiers don't list
+	// theirs: see gives.
 	Implies []Capability
 }
 
@@ -67,11 +70,11 @@ var capabilities = []CapabilityInfo{
 	{Name: CapPolicyRead, Aliases: []string{"policy:read"}, Label: "Read the policy", Category: "Policy", Privileged: true,
 		Description: "See who may do what, and every earlier version of it."},
 	{Name: CapPolicyOperate, Aliases: []string{"policy:operate"}, Label: "Manage the policy", Category: "Policy",
-		Privileged: true, Implies: []Capability{CapPolicyRead},
-		Description: "Change rules, groups, and tests, and roll back revisions, except granting or revoking policy admin rights."},
+		Privileged:  true,
+		Description: "Do everything in this service, including changing the policy and rolling it back, except granting or revoking policy admin rights."},
 	{Name: CapPolicyAdmin, Aliases: []string{"policy:admin"}, Label: "Administer the policy", Category: "Policy",
-		Privileged: true, Implies: []Capability{CapPolicyOperate, CapPolicyRead},
-		Description: "Change anything in the policy, including granting or revoking policy admin rights, and roll it back."},
+		Privileged:  true,
+		Description: "Do everything in this service, including granting or revoking policy admin rights."},
 }
 
 // FindCapability finds a capability by its name or an alias.
@@ -96,10 +99,22 @@ func (c *CapabilityInfo) named(grant string) bool {
 		(got[1] == want[1] || (got[1] == "*" && !c.Privileged))
 }
 
-// gives reports whether a grant, as a rule writes it, lets its holder do c.
+// gives reports whether a grant, as a rule writes it, lets its holder do c. The
+// admin tiers give what nobody listed too, so that a new capability needs no
+// change to them or to a policy.
 func gives(grant string, c Capability) bool {
 	return slices.ContainsFunc(capabilities, func(info CapabilityInfo) bool {
-		return (info.Name == c || slices.Contains(info.Implies, c)) && info.named(grant)
+		if !info.named(grant) {
+			return false
+		}
+		switch info.Name {
+		case CapPolicyAdmin:
+			return true
+		case CapPolicyOperate:
+			return c != CapPolicyAdmin
+		default:
+			return info.Name == c || slices.Contains(info.Implies, c)
+		}
 	})
 }
 
