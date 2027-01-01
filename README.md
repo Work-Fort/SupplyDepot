@@ -80,9 +80,9 @@ only access keys and super admins may do anything.
 | `usage:read` | `/v1/status`, `/v1/budget`, `/v1/select`, everyone's usage reports, and `pools:read` |
 | `reports:read` | `/v1/reports/usage`, but only of the caller's own Hive teams, and for an agent what it sent with its own certificate |
 | `policy:read` | reading and evaluating the policy |
-| `policy:operate` | any change to it but granting or revoking `policy:admin`, rolling back, and `policy:read` |
-| `policy:admin` | any change to it, `policy:admin` rights included, and rolling back |
-| `*` | all of these, `policy:admin` included |
+| `policy:operate` | every capability except `policy:admin`, those that an upgrade adds included; so any change to the policy but granting or revoking `policy:admin`, and rolling back |
+| `policy:admin` | every capability, those that an upgrade adds included; so any change to the policy, `policy:admin` rights included |
+| `*` | the same as `policy:admin` |
 
 - A bare name is a certificate's, and so is `*`: every certificate. Users are `user:<sub>`, or `user:*` for all.
 - `team:<slug>` is a Hive team, agents and users. It applies while Hive confirmed its members within the last 15 minutes.
@@ -133,7 +133,8 @@ An orchestrator such as Flow learns that an account is at its limit without usin
 report that in the `limits` of `POST /v1/ingest`, and the limit applies at once, without proof of use.
 
 - The capability is for limits only: a push that also has messages or readings needs their capabilities too, else it gets
-  `403`. Grant it by its name; `policy:operate` is enough to do so. `*` includes it, so the rules here apply to holders of `*` too.
+  `403`. Grant it by its name; `policy:operate` is enough to do so. `policy:operate`, `policy:admin` and `*` include it, so the
+  rules here apply to their holders too.
 - `machine` is the caller's own name, and may be left out. Any other name gets `403`.
 - Each limit has to say when it ends: `resetsAt` if that is after `ts`, else `retryAt`. One without an end, or whose end
   has passed, is counted as `refused`. There is no default of 5 hours, not even on `openai-chatgpt`.

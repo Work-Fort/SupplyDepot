@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -128,14 +129,14 @@ func TestEveryRouteNeedsItsCapability(t *testing.T) {
 	routes := []struct {
 		name, method, path string
 		body               func(who string) any
-		by                 []domain.Capability // any of them, besides policy:admin for the policy's
+		by                 []domain.Capability // any of them, or an admin tier
 	}{
 		{"push", "POST", "/v1/ingest", func(who string) any { return push(who, nil) }, []domain.Capability{domain.CapPush}},
 		{"push readings", "POST", "/v1/ingest", func(who string) any { return push(who, readings) }, nil}, // needs two
 		{"push limits", "POST", "/v1/ingest", func(string) any { return limits }, []domain.Capability{domain.CapPush, domain.CapPushLimits}},
 		{"push nothing", "POST", "/v1/ingest", func(string) any { return obj{} }, []domain.Capability{domain.CapPush, domain.CapPushLimits}},
 		{"push usage and limits", "POST", "/v1/ingest", func(who string) any { return push(who, limits) }, []domain.Capability{domain.CapPush}},
-		{"push as another", "POST", "/v1/ingest", func(string) any { return with(limits, obj{"machine": "another"}) }, nil},
+		{"push as another", "POST", "/v1/ingest", func(string) any { return with(limits, obj{"machine": "another"}) }, nil}, // nobody's
 		{"pools", "GET", "/v1/pools", nil, []domain.Capability{domain.CapPools, domain.CapRead}},
 		{"quotas command", "GET", "/v1/commands/quotas", nil, []domain.Capability{domain.CapPools, domain.CapRead}},
 		{"status", "GET", "/v1/status?provider=claude&account=kim", nil, []domain.Capability{domain.CapRead}},
@@ -143,14 +144,14 @@ func TestEveryRouteNeedsItsCapability(t *testing.T) {
 		{"select", "POST", "/v1/select", func(string) any { return obj{"candidates": []obj{with(plan, obj{"id": "a"})}} }, []domain.Capability{domain.CapRead}},
 		{"report", "GET", "/v1/reports/usage?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&group_by=USAGE_GROUP_BY_DAY", nil,
 			[]domain.Capability{domain.CapRead, domain.CapReports}},
-		{"policy", "GET", shared, nil, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
-		{"capabilities", "GET", shared + "/capabilities", nil, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
-		{"revisions", "GET", shared + "/revisions", nil, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
-		{"revision", "GET", shared + "/revisions/1", nil, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
-		{"validate", "POST", shared + "/validate", func(string) any { return draft }, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
-		{"eval", "POST", shared + "/eval", func(string) any { return obj{"permission": "usage:push"} }, []domain.Capability{domain.CapPolicyRead, domain.CapPolicyOperate, domain.CapPolicyAdmin}},
-		{"rollback", "POST", shared + "/rollback", func(string) any { return obj{"revision": "1", "base_revision": "1"} }, []domain.Capability{domain.CapPolicyOperate, domain.CapPolicyAdmin}},
-		{"replace", "PUT", shared, func(string) any { return with(draft, obj{"base_revision": "1"}) }, []domain.Capability{domain.CapPolicyOperate, domain.CapPolicyAdmin}},
+		{"policy", "GET", shared, nil, []domain.Capability{domain.CapPolicyRead}},
+		{"capabilities", "GET", shared + "/capabilities", nil, []domain.Capability{domain.CapPolicyRead}},
+		{"revisions", "GET", shared + "/revisions", nil, []domain.Capability{domain.CapPolicyRead}},
+		{"revision", "GET", shared + "/revisions/1", nil, []domain.Capability{domain.CapPolicyRead}},
+		{"validate", "POST", shared + "/validate", func(string) any { return draft }, []domain.Capability{domain.CapPolicyRead}},
+		{"eval", "POST", shared + "/eval", func(string) any { return obj{"permission": "usage:push"} }, []domain.Capability{domain.CapPolicyRead}},
+		{"rollback", "POST", shared + "/rollback", func(string) any { return obj{"revision": "1", "base_revision": "1"} }, nil},
+		{"replace", "PUT", shared, func(string) any { return with(draft, obj{"base_revision": "1"}) }, nil},
 	}
 	check := func(who, when string, has domain.Capability) {
 		t.Helper()
@@ -161,10 +162,8 @@ func TestEveryRouteNeedsItsCapability(t *testing.T) {
 				body = r.body(who)
 			}
 			code, answer := f.ask(who, r.method, r.path, body)
-			allowed := false
-			for _, c := range r.by {
-				allowed = allowed || c == has
-			}
+			admin := has == domain.CapPolicyOperate || has == domain.CapPolicyAdmin
+			allowed := slices.Contains(r.by, has) || (admin && r.name != "push as another")
 			// Past the check, a stale base is a conflict.
 			if (code == 403) == allowed || (allowed && code != 200 && code != 409) {
 				t.Errorf("%s with %s: %s: %d %v", who, when, r.name, code, answer)
@@ -284,7 +283,7 @@ func TestPolicyContract(t *testing.T) {
 			break
 		}
 	}
-	if got := strings.Join(names, " "); got != "elk node-1 node-2 user:kim user:root" || first["total"] != 5.0 {
+	if got := strings.Join(names, " "); got != "elk node-1 node-2 op user:kim user:root" || first["total"] != 6.0 {
 		t.Errorf("who may push: %s of %v", got, first["total"])
 	}
 	next := with(who, obj{"page_token": first["next_page_token"]})
