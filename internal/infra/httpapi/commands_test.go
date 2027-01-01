@@ -32,7 +32,7 @@ func quotas(t *testing.T, pools ...domain.Pool) *commonv1.SlashCommandAnswer {
 	if err := protojson.Unmarshal(body, &a); err != nil {
 		t.Fatal(err)
 	}
-	if a.Title != "Quotas" || a.GetBody() == "" || a.Shareable == nil || !*a.Shareable {
+	if a.Title != "AI Usage" || a.GetBody() == "" || a.Shareable == nil || !*a.Shareable {
 		t.Errorf("answer: %v", &a)
 	}
 	for _, g := range a.GetSummary().GetGroups() {
@@ -302,7 +302,7 @@ func TestQuotasSize(t *testing.T) {
 	for range 1000 {
 		many = append(many, paced(50, 50, domain.PaceOn))
 	}
-	if a := quotas(t, metered("kim", many...)); a.Summary != nil || a.GetBody() != "1 more account not shown here. Open Quotas to see them all." {
+	if a := quotas(t, metered("kim", many...)); a.Summary != nil || a.GetBody() != "1 more account not shown here. Open AI Usage to see them all." {
 		t.Errorf("too many windows: %v", a)
 	}
 }

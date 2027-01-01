@@ -55,7 +55,7 @@ func (a *API) commands(w http.ResponseWriter, _ *http.Request) (fields, error) {
 		Usage:       "/quotas",
 		RequiresArg: false,
 		Shareable:   proto.Bool(true),
-		Action:      &commonv1.SlashCommandAction{Kind: "markdown", Endpoint: quotasCommandPath, Title: "Quotas"},
+		Action:      &commonv1.SlashCommandAction{Kind: "markdown", Endpoint: quotasCommandPath, Title: "AI Usage"},
 	}}})
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func quotasJSON(a *app.PoolsAnswer) ([]byte, error) {
 
 // quotasAnswer shows the first pools, as Markdown and as meters.
 func quotasAnswer(a *app.PoolsAnswer, shown int) *commonv1.SlashCommandAnswer {
-	answer := &commonv1.SlashCommandAnswer{Title: "Quotas", Shareable: proto.Bool(true)}
+	answer := &commonv1.SlashCommandAnswer{Title: "AI Usage", Shareable: proto.Bool(true)}
 	if len(a.Pools) == 0 {
 		answer.Body = proto.String("No account has reported its quota yet.")
 		return answer
@@ -132,7 +132,7 @@ func quotasAnswer(a *app.PoolsAnswer, shown int) *commonv1.SlashCommandAnswer {
 		if hidden == 1 {
 			noun = "account"
 		}
-		fmt.Fprintf(&body, "\n%d more %s not shown here. Open Quotas to see them all.\n", hidden, noun)
+		fmt.Fprintf(&body, "\n%d more %s not shown here. Open AI Usage to see them all.\n", hidden, noun)
 	}
 	answer.Body = proto.String(strings.TrimSpace(body.String()))
 	if len(groups) > 0 { // readers ignore a summary without groups

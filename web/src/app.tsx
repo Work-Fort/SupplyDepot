@@ -72,10 +72,10 @@ export function App(props: { client: Client; fort?: string; route?: string }) {
   return (
     <NavContext value={nav}>
       <void-shell nav="side" class="depot-shell">
-        <void-sidebar aria-label="Quotas">
+        <void-sidebar aria-label="AI Usage">
           <void-brand>
             <Icon name="gauge" />
-            Quotas
+            AI Usage
           </void-brand>
           <void-nav-links>
             <For each={VIEWS}>

@@ -66,7 +66,7 @@ var capabilities = []CapabilityInfo{
 	{Name: CapRead, Aliases: []string{"usage:read"}, Label: "Read usage and budgets", Category: "Usage", Implies: []Capability{CapPools, CapReports},
 		Description: "Read everyone's usage reports, ask for budgets and select accounts. Includes seeing the pools."},
 	{Name: CapReports, Aliases: []string{"reports:read"}, Label: "Read own usage reports", Category: "Usage",
-		Description: "Read the usage reports of one's own Hive teams, and an agent its own."},
+		Description: "Read the usage reports of your own teams, and an agent its own."},
 	{Name: CapPolicyRead, Aliases: []string{"policy:read"}, Label: "Read the policy", Category: "Policy", Privileged: true,
 		Description: "See who may do what, and every earlier version of it."},
 	{Name: CapPolicyOperate, Aliases: []string{"policy:operate"}, Label: "Manage the policy", Category: "Policy",

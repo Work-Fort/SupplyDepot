@@ -18,7 +18,7 @@ var ErrNoReports = errors.New("no permission to read reports")
 
 // ErrTeamsUnknown means that Hive didn't say lately who is in which team, so a
 // report for a team's members would wrongly be empty.
-var ErrTeamsUnknown = errors.New("the teams of Hive aren't known right now")
+var ErrTeamsUnknown = errors.New("Team memberships are not available right now") //nolint:staticcheck // ST1005: the UI shows it as it is
 
 // The sizes of a report's pages.
 const (

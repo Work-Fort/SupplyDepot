@@ -23,11 +23,11 @@ func TestQuotasCommand(t *testing.T) {
 		return w.Body.String()
 	}
 	const manifest = `{"version":1,"commands":[{"name":"quotas","description":"See how much of each account is used",` +
-		`"usage":"/quotas","shareable":true,"action":{"kind":"markdown","endpoint":"/v1/commands/quotas","title":"Quotas"}}]}`
+		`"usage":"/quotas","shareable":true,"action":{"kind":"markdown","endpoint":"/v1/commands/quotas","title":"AI Usage"}}]}`
 	if got := ask("/v1/commands", "no-cache"); got != manifest {
 		t.Errorf("manifest: %s", got)
 	}
-	if got := ask("/v1/commands/quotas", "no-store"); got != `{"title":"Quotas","body":"No account has reported its quota yet.","shareable":true}` {
+	if got := ask("/v1/commands/quotas", "no-store"); got != `{"title":"AI Usage","body":"No account has reported its quota yet.","shareable":true}` {
 		t.Errorf("empty: %s", got)
 	}
 

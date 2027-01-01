@@ -14,7 +14,7 @@ export interface MountProps {
 /** The same as in the service's /ui/health. */
 export const manifest = {
   name: 'supply-depot',
-  label: 'Supply Depot',
+  label: 'AI Usage',
   route: '/quotas',
   display: 'nav',
 } as const;

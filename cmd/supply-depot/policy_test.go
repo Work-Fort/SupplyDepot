@@ -204,6 +204,12 @@ func TestPolicyContract(t *testing.T) {
 		!strings.Contains(manifest, `"capability_base_paths":{"workfort.policy.v1":"/v1/policy/shared"}`) {
 		t.Errorf("manifest: %s", manifest)
 	}
+	// Only the label is the name that people see; the identifiers stay.
+	for _, field := range []string{`"name":"supply-depot"`, `"label":"AI Usage"`, `"route":"/quotas"`} {
+		if !strings.Contains(manifest, field) {
+			t.Errorf("manifest without %s: %s", field, manifest)
+		}
+	}
 	if a := f.want(200, root, "GET", shared+"/capabilities", nil); !strings.Contains(fmt.Sprint(a), "allot:limits:push") || a["bundles_supported"] != false || a["service"] != "allot" || len(a["capabilities"].([]any)) != 9 {
 		t.Errorf("capabilities: %v", a)
 	}
