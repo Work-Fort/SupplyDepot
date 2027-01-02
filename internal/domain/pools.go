@@ -144,6 +144,20 @@ func poolWindow(window string, r Reading, spec *WindowSpec, now int64) PoolWindo
 	return w
 }
 
+// tighter reports whether window a limits its pool more than window b: the one
+// with more used, then an active one, then a primary one.
+func tighter(a, b PoolWindow) bool {
+	switch {
+	case a.Percent != b.Percent:
+		return a.Percent > b.Percent
+	case a.Active != b.Active:
+		return a.Active
+	case a.Primary != b.Primary:
+		return a.Primary
+	}
+	return false
+}
+
 // resetSince reports whether every window has reset since it was read, so the
 // pool is known to be unused though nothing has read it since.
 func (p Pool) resetSince(now int64) bool {
@@ -270,7 +284,7 @@ func MeteredPools(in MeteredInput, aliases Aliases, now, freshFor int64, provide
 		}
 		tightest := p.Windows[0]
 		for _, w := range p.Windows[1:] {
-			if w.Percent > tightest.Percent {
+			if tighter(w, tightest) {
 				tightest = w
 			}
 		}
