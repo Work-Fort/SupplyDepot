@@ -68,9 +68,10 @@ export function Target(props: { target: number; spent: readonly UsageCost[] }) {
         <Show when={used() !== undefined}>
           <void-progress size="lg" value={Math.min(100, used()!)} color={color()} aria-label={`Monthly target: ${spent()} ${allowance()}`} />
         </Show>
-        <p class="depot-target-figures">
+        {/* Not a <p>, which the theme keeps to the width of running text. */}
+        <div class="depot-target-figures">
           <strong>{spent()}</strong> <span>{allowance()}</span>
-        </p>
+        </div>
       </void-card-body>
     </void-card>
   );

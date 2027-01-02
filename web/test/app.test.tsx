@@ -181,10 +181,10 @@ afterEach(() => {
 });
 
 describe('the packages', () => {
-  it('pins exact Voidable 0.82.1 packages', () => {
-    expect(pkg.dependencies['@voidable/ui']).toBe('0.82.1');
-    expect(pkg.dependencies['@voidable/theme']).toBe('0.82.1');
-    expect(pkg.devDependencies['@voidable/cli']).toBe('0.82.1');
+  it('pins exact Voidable 0.95.0 packages', () => {
+    expect(pkg.dependencies['@voidable/ui']).toBe('0.95.0');
+    expect(pkg.dependencies['@voidable/theme']).toBe('0.95.0');
+    expect(pkg.devDependencies['@voidable/cli']).toBe('0.95.0');
   });
 });
 
@@ -850,6 +850,8 @@ describe('usage reports', () => {
     // Its label is in the body with the bar: a header would draw a line under it.
     expect(line()!.querySelector('void-card-header')).toBeNull();
     expect(line()!.querySelector('void-card-body > h2')!.textContent).toBe('Monthly target');
+    // The theme keeps a <p> to the width of running text, away from the end of the bar.
+    expect(line()!.querySelector('.depot-target-figures')!.localName).toBe('div');
     expect(line()!.querySelector('strong')!.textContent).toBe('$500.00');
     expect(line()!.querySelector('void-progress')!.getAttribute('aria-label')).toBe('Monthly target: $500.00 of $2,000.00 (25.0%)');
     expect(line()!.querySelector('void-progress')!.getAttribute('value')).toBe('25');
