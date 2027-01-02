@@ -196,10 +196,10 @@ afterEach(() => {
 });
 
 describe('the packages', () => {
-  it('pins exact Voidable 0.95.0 packages', () => {
-    expect(pkg.dependencies['@voidable/ui']).toBe('0.95.0');
-    expect(pkg.dependencies['@voidable/theme']).toBe('0.95.0');
-    expect(pkg.devDependencies['@voidable/cli']).toBe('0.95.0');
+  it('pins exact Voidable 0.97.1 packages', () => {
+    expect(pkg.dependencies['@voidable/ui']).toBe('0.97.1');
+    expect(pkg.dependencies['@voidable/theme']).toBe('0.97.1');
+    expect(pkg.devDependencies['@voidable/cli']).toBe('0.97.1');
   });
 });
 
