@@ -123,6 +123,7 @@ func (h *depot) follow(t *testing.T, teams []domain.HiveTeam, policy string) {
 	}
 	h.access = app.NewAccess(h.store, h.store, h.store, policycodec.Codec{}, directory)
 	h.api.Access, h.api.Reports = h.access, app.NewReports(h.store, h.access, clock)
+	h.api.Preferences = app.NewPreferences(h.store, h.access, clock)
 	h.exec(t, `INSERT INTO policy_revisions (sha256, document, created_by, note, created_at) VALUES ('', ?, 'test', '', 0)`, policy)
 }
 

@@ -247,3 +247,11 @@ type KeyStore interface {
 	// KeyNamed is the name of the key in use with this SHA-256 (hex), or "".
 	KeyNamed(ctx context.Context, hash string) (string, error)
 }
+
+// PreferenceStore keeps each principal's own preferences.
+type PreferenceStore interface {
+	// UserPreferences are the zero ones when p saved none.
+	UserPreferences(ctx context.Context, p Principal) (UserPreferences, error)
+	// SaveUserPreferences puts prefs in place of all that p had.
+	SaveUserPreferences(ctx context.Context, p Principal, prefs UserPreferences, at int64) error
+}

@@ -30,6 +30,7 @@ The container image is `ghcr.io/work-fort/supply-depot`. It keeps its database i
 | `GET /v1/budget?provider=&account=` | yes | whether work may start; also takes `project`, `priority` and `group` |
 | `POST /v1/select` | yes | candidate accounts, best first; one at its limit or with a window used up is held at every priority |
 | `GET /v1/reports/usage` | yes | [who used what](#usage-reports), by team, project, board, run, agent, account, model or time |
+| `GET`, `PUT /v1/preferences` | yes | the caller's own preferences for the UI; `PUT` replaces them all, and `{}` clears them |
 | `GET /v1/commands` | yes | the slash commands that Scope offers, as a `workfort.common.v1.SlashCommandManifest`; any caller may read it |
 | `GET /v1/commands/quotas` | yes | the answer to `/quotas`: the pools as Markdown and as meters, in at most 32 KiB; pools that don't fit are counted |
 | `/v1/policy/shared` | yes | the policy, as `workfort.policy.v1`: read, replace, validate, evaluate, revisions and rollback |
@@ -78,7 +79,7 @@ only access keys and super admins may do anything.
 | `limits:push` | [trusted limits](#trusted-limits) in a push, and nothing else; doesn't need `usage:push` |
 | `pools:read` | `GET /v1/pools`, `GET /v1/commands/quotas` and each pool's metrics |
 | `usage:read` | `/v1/status`, `/v1/budget`, `/v1/select`, everyone's usage reports, and `pools:read` |
-| `reports:read` | `/v1/reports/usage`, but only of the caller's own Hive teams, and for an agent what it sent with its own certificate |
+| `reports:read` | `/v1/reports/usage`, but only of the caller's own Hive teams, and for an agent what it sent with its own certificate; also `/v1/preferences` |
 | `policy:read` | reading and evaluating the policy |
 | `policy:operate` | every capability except `policy:admin`, those that an upgrade adds included; so any change to the policy but granting or revoking `policy:admin`, and rolling back |
 | `policy:admin` | every capability, those that an upgrade adds included; so any change to the policy, `policy:admin` rights included |
@@ -176,8 +177,8 @@ cd web && pnpm dev                          # against SUPPLY_DEPOT_URL, http://1
 what was last received stays on screen.
 
 In the usage reports, a row's share is of the report's cost where all of it is in one currency, otherwise of its tokens.
-A monthly reference target is only kept in the browser and only shown: the service never learns of it, and it limits
-nothing. It is compared with the cost of all usage since the start of the calendar month (UTC), whatever the report shows.
+A monthly reference target is only shown, and limits nothing. The service keeps each user's own (`/v1/preferences`), and the
+UI keeps nothing in the browser. It is compared with the cost of all usage since the start of the calendar month (UTC), whatever the report shows.
 
 ## Command line
 

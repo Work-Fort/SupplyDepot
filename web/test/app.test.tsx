@@ -109,6 +109,18 @@ const plan = (status: (url: string) => unknown = () => accountReport(), list = p
 
 let el: HTMLElement;
 const fetched = vi.fn<(url: string) => unknown>();
+/** What the service keeps for the user, and the bodies that it was sent to keep. */
+let preferences: { monthly_target_usd_micros?: string } = {};
+const saves: object[] = [];
+/** Answers for /v1/preferences in place of the usual. */
+let onPreferences: ((method: string) => unknown) | undefined;
+function preferencesAnswer(method: string, body: string | undefined): unknown {
+  if (method === 'PUT') saves.push(JSON.parse(body!));
+  const other = onPreferences?.(method);
+  if (other !== undefined) return other;
+  if (method === 'PUT') preferences = JSON.parse(body!);
+  return { preferences };
+}
 const settle = () => vi.advanceTimersByTimeAsync(50);
 const text = () => el.textContent!.replace(/\s+/g, ' ');
 const headers = () => [...el.querySelectorAll('thead th')].map((th) => th.textContent!.trim());
@@ -163,8 +175,9 @@ async function open(route: string, answer: (url: string) => unknown) {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   el = document.body.appendChild(document.createElement('div'));
-  vi.stubGlobal('fetch', async (url: string) => {
-    const answer = fetched(url);
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const isPreferences = url === '/forts/home/api/supply-depot/v1/preferences';
+    const answer = await (isPreferences ? preferencesAnswer(init?.method ?? 'GET', init?.body as string | undefined) : fetched(url));
     const [status, body] = Array.isArray(answer) ? answer : [200, answer];
     return new Response(JSON.stringify(body), { status });
   });
@@ -177,7 +190,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   window.history.replaceState(null, '', '/');
-  window.localStorage.clear();
+  preferences = {};
+  saves.length = 0;
+  onPreferences = undefined;
 });
 
 describe('the packages', () => {
@@ -808,7 +823,6 @@ describe('usage reports', () => {
   });
 
   it('shows read-only monthly reference target progress when configured and keeps toolbar within four controls', async () => {
-    const KEY = 'workfort:supply-depot:home:monthly-target';
     const line = () => el.querySelector('.depot-target');
     const readout = () => line()!.textContent!.replace(/\s+/g, ' ').trim();
     const dialog = () => el.querySelector('void-dialog')!;
@@ -861,8 +875,8 @@ describe('usage reports', () => {
       group_by: 'USAGE_GROUP_BY_PROVIDER',
       page_size: '1',
     });
-    // It stays in this browser: the service is only ever asked for reports.
-    expect(window.localStorage.getItem(KEY)).toBe('2000');
+    // The service keeps it, and no report is asked for by it.
+    expect(saves).toEqual([{ monthly_target_usd_micros: '2000000000' }]);
     for (const [url] of fetched.mock.calls) expect(url).toMatch(/\/v1\/reports\/usage\?/);
     expect(fetched.mock.calls.join()).not.toContain('2000');
 
@@ -889,12 +903,77 @@ describe('usage reports', () => {
     await choose('Set reference target');
     await enter(9);
     await press('Cancel');
-    expect(window.localStorage.getItem(KEY)).toBe('2000');
+    expect(preferences).toEqual({ monthly_target_usd_micros: '2000000000' });
     await choose('Set reference target');
     expect(dialog().querySelector('void-number-input')!.getAttribute('value')).toBe('2000');
     await press('Clear');
     expect(line()).toBeNull();
-    expect(window.localStorage.getItem(KEY)).toBeNull();
+    expect(saves).toHaveLength(2);
+    expect(preferences).toEqual({});
+  });
+
+  it('says why a target was not saved, and keeps the one that was', async () => {
+    const dialog = () => el.querySelector('void-dialog')!;
+    const alert = () => dialog().querySelector('void-alert')?.textContent!.trim();
+    const button = (label: string) => [...dialog().querySelectorAll<HTMLElement>('void-button')].find((b) => b.textContent!.trim() === label)!;
+    const save = async (value: number) => {
+      dialog().querySelector('void-number-input')!.dispatchEvent(new CustomEvent('void-input', { detail: { value } }));
+      await settle();
+      button('Save').click();
+      await settle();
+    };
+    preferences = { monthly_target_usd_micros: '12500000' };
+    await open('/forts/home/quotas/usage', () => report({ totals: { costs: [usd(5)] } }));
+    const shown = () => el.querySelector('.depot-target')!.textContent;
+    expect(shown()).toContain('of $12.50');
+
+    await choose('Set reference target');
+    expect(alert()).toBeUndefined();
+    onPreferences = () => [400, { ok: false, error: 'not that much' }];
+    await save(99);
+    expect(alert()).toBe('not that much');
+    for (const gone of [
+      () => [503, { ok: false, error: 'the database does not answer' }],
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ]) {
+      onPreferences = gone;
+      await save(99);
+      expect(alert()).toBe('Could not save target.');
+    }
+    button('Clear').click();
+    await settle();
+    expect(alert()).toBe('Could not save target.');
+    expect(dialog().hasAttribute('open')).toBe(true);
+    expect(shown()).toContain('of $12.50');
+
+    // One save at a time. Closing the dialog meanwhile leaves the next one alone.
+    let answer!: (body: unknown) => void;
+    onPreferences = (method) => (method === 'PUT' ? new Promise((resolve) => (answer = resolve)) : undefined);
+    const before = saves.length;
+    await save(20);
+    expect(alert()).toBeUndefined();
+    expect(button('Save').hasAttribute('disabled')).toBe(true);
+    expect(button('Clear').hasAttribute('disabled')).toBe(true);
+    await save(30);
+    expect(saves).toHaveLength(before + 1);
+    button('Cancel').click();
+    await settle();
+    await choose('Set reference target');
+    answer({ preferences: { monthly_target_usd_micros: '20000000' } });
+    await settle();
+    expect(dialog().hasAttribute('open')).toBe(true);
+    expect(shown()).toContain('of $20.00');
+
+    // A later try works, and Refresh shows what another device set.
+    onPreferences = undefined;
+    await save(0.1 + 0.2);
+    expect(dialog().hasAttribute('open')).toBe(false);
+    expect(preferences).toEqual({ monthly_target_usd_micros: '300000' });
+    preferences = { monthly_target_usd_micros: '7000000' };
+    await choose('Refresh');
+    expect(shown()).toContain('of $7.00');
   });
 
   it('says who can give the permission', async () => {

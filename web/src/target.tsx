@@ -1,39 +1,48 @@
 // SPDX-License-Identifier: Apache-2.0
-// A monthly amount to read the costs against. It is only kept in this browser
-// and only shown: the service never learns of it, and nothing is limited by it.
-import type { UsageCost } from '@workfort/proto';
+// A monthly amount to read the costs against. The service keeps it for the user,
+// and it is only shown: nothing is limited by it.
+import { create } from '@bufbuild/protobuf';
+import { AllotUpdateUserPreferencesRequestSchema, type AllotUserPreferences, type UsageCost } from '@workfort/proto';
 import { createEffect, createSignal, Show, untrack } from 'solid-js';
+import { APIError, type Client } from './client';
 import { costs, percent, UNKNOWN } from './format';
 import { usedColor } from './pools';
+import { createQuery } from './query';
 
 const CURRENCY = 'USD';
 
 const valid = (amount: number | null | undefined): amount is number => Number.isFinite(amount) && amount! > 0;
 
-/** The fort's target in dollars, undefined when none is set. */
-export function createTarget(fort: string | undefined): [() => number | undefined, (amount: number | undefined) => void] {
-  const key = `workfort:supply-depot:${fort ?? ''}:monthly-target`;
-  const read = () => {
-    try {
-      const amount = Number(window.localStorage.getItem(key));
-      return valid(amount) ? amount : undefined;
-    } catch {
-      return undefined; // the browser keeps nothing for this page
-    }
+/** The user's target in dollars, undefined when none is set or known. */
+export function createTarget(client: Client) {
+  const [target, setTarget] = createSignal<number | undefined>(undefined, { ownedWrite: true });
+  const show = (prefs: AllotUserPreferences | undefined) => {
+    const micros = prefs?.monthlyTargetUsdMicros;
+    setTarget(micros === undefined ? undefined : Number(micros) / 1e6);
   };
-  const [target, setTarget] = createSignal(read());
-  return [
-    target,
-    (amount) => {
-      setTarget(amount);
-      try {
-        if (amount === undefined) window.localStorage.removeItem(key);
-        else window.localStorage.setItem(key, String(amount));
-      } catch {
-        // It holds until the page is closed.
-      }
+  let saves = 0;
+  const { reload } = createQuery(
+    () => 'preferences',
+    async (_, signal) => {
+      const before = saves;
+      const answer = await client.preferences(signal);
+      // One that was asked for before a save may not have it.
+      if (before === saves && !signal.aborted) show(answer.preferences);
+      return answer;
     },
-  ];
+  );
+  /** Keeps a target, or none. It throws when the service didn't. */
+  const save = async (amount: number | undefined) => {
+    const monthlyTargetUsdMicros = amount === undefined ? undefined : BigInt(Math.round(amount * 1e6));
+    // Leaving the page doesn't take a save back.
+    const answer = await client.savePreferences(
+      create(AllotUpdateUserPreferencesRequestSchema, { monthlyTargetUsdMicros }),
+      new AbortController().signal,
+    );
+    saves++;
+    show(answer.preferences);
+  };
+  return { target, save, reload };
 }
 
 /** When the month began, in UTC as the reports' days are. */
@@ -77,21 +86,40 @@ export function Target(props: { target: number; spent: readonly UsageCost[] }) {
   );
 }
 
-export function TargetDialog(props: { open: boolean; target: number | undefined; onSet: (amount: number | undefined) => void; onClose: () => void }) {
+export function TargetDialog(props: { open: boolean; target: number | undefined; onSet: (amount: number | undefined) => Promise<void>; onClose: () => void }) {
   const [draft, setDraft] = createSignal<number | null>(null, { ownedWrite: true });
+  const [saving, setSaving] = createSignal(false, { ownedWrite: true });
+  const [error, setError] = createSignal<string | undefined>(undefined, { ownedWrite: true });
+  let turn = 0; // counts the times it opened and closed
   createEffect(
     () => props.open,
     (open) => {
-      if (open) setDraft(untrack(() => props.target) ?? null);
+      turn++;
+      if (!open) return;
+      setDraft(untrack(() => props.target) ?? null);
+      setError(undefined);
     },
   );
-  const finish = (amount: number | undefined) => {
-    props.onSet(amount);
-    props.onClose();
+  const finish = async (amount: number | undefined) => {
+    if (saving()) return;
+    const mine = turn;
+    setSaving(true);
+    setError(undefined);
+    let failed: string | undefined;
+    try {
+      await props.onSet(amount);
+    } catch (err) {
+      failed = err instanceof APIError && !err.unreachable && err.message ? err.message : 'Could not save target.';
+    }
+    setSaving(false);
+    // It may have been closed by now, and opened again.
+    if (mine !== turn) return;
+    if (failed === undefined) props.onClose();
+    else setError(failed);
   };
   const save = () => {
     const amount = draft();
-    if (valid(amount)) finish(amount);
+    if (valid(amount)) void finish(amount);
   };
   const onInput = (el: HTMLElement) => {
     el.addEventListener('void-input', (e) => setDraft((e as CustomEvent<{ value: number | null }>).detail.value));
@@ -104,19 +132,24 @@ export function TargetDialog(props: { open: boolean; target: number | undefined;
     <void-dialog size="sm" open={props.open} ref={(el: HTMLElement) => el.addEventListener('void-close', () => props.onClose())}>
       <void-dialog-title>Monthly reference target</void-dialog-title>
       <void-dialog-body>
+        <Show when={error()}>
+          <void-alert color="error">
+            <void-alert-description>{error()}</void-alert-description>
+          </void-alert>
+        </Show>
         <void-field label="Monthly amount (USD)">
           <void-number-input min={0} precision={2} controls="none" prefix="$" value={draft()} ref={onInput} />
           <void-field-helper>Read-only display target. Does not limit usage.</void-field-helper>
         </void-field>
       </void-dialog-body>
       <void-dialog-actions>
-        <void-button class="depot-clear" variant="outline" disabled={props.target === undefined} onClick={() => finish(undefined)}>
+        <void-button class="depot-clear" variant="outline" disabled={props.target === undefined || saving()} onClick={() => void finish(undefined)}>
           Clear
         </void-button>
         <void-button variant="outline" onClick={() => props.onClose()}>
           Cancel
         </void-button>
-        <void-button variant="filled" disabled={!valid(draft())} onClick={save}>
+        <void-button variant="filled" disabled={!valid(draft()) || saving()} onClick={save}>
           Save
         </void-button>
       </void-dialog-actions>

@@ -61,7 +61,7 @@ const GROUP = 'group';
 const SHARE = 'share';
 const LARGEST: Sort = { column: SHARE, direction: 'descending' };
 
-export function Usage(props: { client: Client; fort?: string; report: Report; onQuery: (query: Query) => void }) {
+export function Usage(props: { client: Client; report: Report; onQuery: (query: Query) => void }) {
   const nav = useContext(NavContext);
   const go = (report: Report) => nav.go({ view: 'usage', report });
   const id = createMemo(() => JSON.stringify(props.report));
@@ -86,9 +86,10 @@ export function Usage(props: { client: Client; fort?: string; report: Report; on
     if (answer().error) reload();
     else setPages({ of: id(), now: Date.now(), tokens: [''] });
     month.reload();
+    reloadTarget();
   };
   // The target is of a calendar month, so it has a total of its own: the report's is of any range and filters.
-  const [target, setTarget] = createTarget(props.fort);
+  const { target, save: saveTarget, reload: reloadTarget } = createTarget(props.client);
   const [asksTarget, setAsksTarget] = createSignal(false);
   const month = createQuery(
     () => (target() === undefined ? undefined : monthStart(page().now)),
@@ -135,7 +136,7 @@ export function Usage(props: { client: Client; fort?: string; report: Report; on
           </select>
         </void-select>
       </Toolbar>
-      <TargetDialog open={asksTarget()} target={target()} onSet={setTarget} onClose={() => setAsksTarget(false)} />
+      <TargetDialog open={asksTarget()} target={target()} onSet={saveTarget} onClose={() => setAsksTarget(false)} />
       <void-breadcrumbs aria-label="Selected usage">
         <void-breadcrumbs-list>
           <void-breadcrumbs-item aria-current={props.report.steps.length === 0 ? 'page' : undefined}>
