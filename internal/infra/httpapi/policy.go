@@ -93,7 +93,7 @@ func readProto(r *http.Request, m proto.Message) error {
 	if err != nil {
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
-			return &badRequest{http.StatusRequestEntityTooLarge, fmt.Sprintf("The body is at most %d bytes", maxPolicyBody)}
+			return &badRequest{http.StatusRequestEntityTooLarge, fmt.Sprintf("The body is at most %d bytes", large.Limit)}
 		}
 		return badf("The body can't be read")
 	}

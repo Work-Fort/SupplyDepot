@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   AccountReportSchema,
+  AllotUpdateUserPreferencesRequestSchema,
   fromWireJson,
+  GetUserPreferencesResponseSchema,
   ListPoolsResponseSchema,
+  toWireJsonString,
+  UpdateUserPreferencesResponseSchema,
   UsageReportResponseSchema,
   type AccountReport,
+  type AllotUpdateUserPreferencesRequest,
+  type GetUserPreferencesResponse,
   type ListPoolsResponse,
+  type UpdateUserPreferencesResponse,
   type UsageReportResponse,
 } from '@workfort/proto';
 
@@ -29,6 +36,9 @@ export interface Client {
   pools(signal: AbortSignal): Promise<ListPoolsResponse>;
   status(provider: string, account: string, signal: AbortSignal): Promise<AccountReport>;
   usage(query: URLSearchParams, signal: AbortSignal): Promise<UsageReportResponse>;
+  /** The user's own; the service keeps them. */
+  preferences(signal: AbortSignal): Promise<GetUserPreferencesResponse>;
+  savePreferences(prefs: AllotUpdateUserPreferencesRequest, signal: AbortSignal): Promise<UpdateUserPreferencesResponse>;
 }
 
 /** To the service a "+" in a query is itself, not a space. */
@@ -40,12 +50,13 @@ const TIMEOUT = 30_000;
 export function createClient(apiBase: string): Client {
   const base = apiBase.replace(/\/+$/, '');
 
-  async function get(path: string, signal: AbortSignal): Promise<unknown> {
+  async function ask(path: string, signal: AbortSignal, put?: string): Promise<unknown> {
     let response: Response;
     let text: string;
     try {
       response = await fetch(base + path, {
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', ...(put === undefined ? {} : { 'Content-Type': 'application/json' }) },
+        ...(put === undefined ? {} : { method: 'PUT', body: put }),
         credentials: 'same-origin', // Scope's proxy signs the user in
         signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]),
       });
@@ -67,10 +78,16 @@ export function createClient(apiBase: string): Client {
   }
 
   return {
-    pools: async (signal) => fromWireJson(ListPoolsResponseSchema, (await get('/v1/pools', signal)) as never),
+    pools: async (signal) => fromWireJson(ListPoolsResponseSchema, (await ask('/v1/pools', signal)) as never),
     status: async (provider, account, signal) =>
-      fromWireJson(AccountReportSchema, (await get(`/v1/status?${encode(new URLSearchParams({ provider, account }))}`, signal)) as never),
+      fromWireJson(AccountReportSchema, (await ask(`/v1/status?${encode(new URLSearchParams({ provider, account }))}`, signal)) as never),
     usage: async (query, signal) =>
-      fromWireJson(UsageReportResponseSchema, (await get(`/v1/reports/usage?${encode(query)}`, signal)) as never),
+      fromWireJson(UsageReportResponseSchema, (await ask(`/v1/reports/usage?${encode(query)}`, signal)) as never),
+    preferences: async (signal) => fromWireJson(GetUserPreferencesResponseSchema, (await ask('/v1/preferences', signal)) as never),
+    savePreferences: async (prefs, signal) =>
+      fromWireJson(
+        UpdateUserPreferencesResponseSchema,
+        (await ask('/v1/preferences', signal, toWireJsonString(AllotUpdateUserPreferencesRequestSchema, prefs))) as never,
+      ),
   };
 }

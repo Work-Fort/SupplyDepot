@@ -48,13 +48,14 @@ func Bearer(verifier domain.TokenVerifier, access *app.Access) Authenticator {
 
 // API is what the listeners have in common.
 type API struct {
-	Health   *app.Health
-	Metrics  *Metrics
-	Hub      *app.Hub
-	Access   *app.Access
-	Policies *app.Policies
-	Reports  *app.Reports
-	Version  string
+	Health      *app.Health
+	Metrics     *Metrics
+	Hub         *app.Hub
+	Access      *app.Access
+	Policies    *app.Policies
+	Reports     *app.Reports
+	Preferences *app.Preferences
+	Version     string
 	// UI is the built web UI, rooted at its remoteEntry.js. Without that file
 	// the service says that it has none.
 	UI fs.FS
@@ -71,6 +72,7 @@ func (a *API) Server(addr string, auth Authenticator) *http.Server {
 	a.hubRoutes(v1)
 	a.policyRoutes(v1)
 	a.reportRoutes(v1)
+	a.preferenceRoutes(v1)
 	a.commandRoutes(v1)
 	v1.HandleFunc("/", notFound)
 

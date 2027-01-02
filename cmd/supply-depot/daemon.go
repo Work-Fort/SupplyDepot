@@ -101,14 +101,15 @@ func runDaemon(ctx context.Context, cfg *config.Config) (err error) {
 
 	health := app.NewHealth(store)
 	api := &httpapi.API{
-		Health:   health,
-		Metrics:  httpapi.NewMetrics(Version, health, keysRefreshed, directoryChecked),
-		Hub:      hub,
-		Access:   access,
-		Policies: app.NewPolicies(access),
-		Reports:  app.NewReports(store, access, time.Now),
-		Version:  Version,
-		UI:       web.Files(),
+		Health:      health,
+		Metrics:     httpapi.NewMetrics(Version, health, keysRefreshed, directoryChecked),
+		Hub:         hub,
+		Access:      access,
+		Policies:    app.NewPolicies(access),
+		Reports:     app.NewReports(store, access, time.Now),
+		Preferences: app.NewPreferences(store, access, time.Now),
+		Version:     Version,
+		UI:          web.Files(),
 
 		WebhookKeys: cfg.WebhookKeys,
 	}
